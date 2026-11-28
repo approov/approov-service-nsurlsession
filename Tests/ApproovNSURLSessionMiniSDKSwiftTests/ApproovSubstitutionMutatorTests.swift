@@ -45,7 +45,7 @@ final class ApproovSubstitutionMutatorTests: XCTestCase {
 
     // Must match the ObjC suite: the platform SDK refuses a second initialization with a different
     // configuration, so a private config here passes alone and fails in a full run.
-    private let sharedTestConfig = "#cb-ivol#mAxOF0ekJUOC36J5XWmVmVipOcUoEdMjhPSp2FVtyTo="
+    private let sharedTestConfig = "#test-account#mAxOF0ekJUOC36J5XWmVmVipOcUoEdMjhPSp2FVtyTo="
     private let placeholder = "test-secure-string-key"
     // A second placeholder whose fetch the mini-SDK answers with REJECTED, so the mutator is consulted
     // with a status the default policy fails the request on.
@@ -157,14 +157,14 @@ final class ApproovSubstitutionMutatorTests: XCTestCase {
                         "the request must proceed with Approov processing, not be aborted")
     }
 
-    // Guards the claim that honouring skip for every status changes nothing without a custom mutator:
-    // the default mutator throws on REJECTED, so the request must still be aborted unprocessed.
-    func testDefaultMutatorStillFailsClosedOnARejectedSubstitution() throws {
+    // The default mutator never aborts a request because of a secure string: a rejected fetch writes its
+    // status name in place of the placeholder and the request proceeds with the Approov token.
+    func testDefaultMutatorWritesTheStatusOfARejectedSubstitution() throws {
         let updated = try updateRequest(headerValue: rejectedPlaceholder)
 
-        XCTAssertEqual(updated?.value(forHTTPHeaderField: "Api-Key"), rejectedPlaceholder)
-        XCTAssertNil(updated?.value(forHTTPHeaderField: "Approov-Token"),
-                     "the default policy must abort a rejected substitution, returning the original request")
+        XCTAssertEqual(updated?.value(forHTTPHeaderField: "Api-Key"), "REJECTED")
+        XCTAssertNotNil(updated?.value(forHTTPHeaderField: "Approov-Token"),
+                        "the request must proceed with Approov processing")
     }
 
     private func install(_ behaviour: RecordingMutator.Behaviour) {

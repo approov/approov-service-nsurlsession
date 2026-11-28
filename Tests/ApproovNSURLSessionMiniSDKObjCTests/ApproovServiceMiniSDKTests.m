@@ -26,7 +26,7 @@
 @implementation ApproovServiceMiniSDKTests
 
 - (NSString *)validInitialConfig {
-    return @"#cb-ivol#mAxOF0ekJUOC36J5XWmVmVipOcUoEdMjhPSp2FVtyTo=";
+    return @"#test-account#mAxOF0ekJUOC36J5XWmVmVipOcUoEdMjhPSp2FVtyTo=";
 }
 
 - (void)setUp {
@@ -232,7 +232,7 @@
 
 - (void)testNilTokenPrefixIsNormalizedToEmptyString {
     XCTAssertTrue([self reinitializeServiceWithTargetHostAndScenarioBody:@""]);
-    [ApproovService setApproovTokenPrefix:nil];
+    [ApproovService setTokenHeader:@"Approov-Token" prefix:nil];
 
     NSURLRequest *request = [NSURLRequest requestWithURL:[NSURL URLWithString:[self targetURLString]]];
     NSError *error = nil;
@@ -242,7 +242,7 @@
     NSString *tokenHeader = [updatedRequest valueForHTTPHeaderField:@"Approov-Token"];
 
     XCTAssertNil(error);
-    XCTAssertEqualObjects([ApproovService getApproovTokenPrefix], @"");
+    XCTAssertEqualObjects([ApproovService getTokenPrefix], @"");
     XCTAssertNotNil(tokenHeader);
     XCTAssertFalse([tokenHeader hasPrefix:@"(null)"]);
 }
@@ -284,7 +284,7 @@
     // alone. A domain registered for secure-string substitution or pinning only reaches exactly this
     // shape: the fetch succeeds but no token is minted for it.
     XCTAssertTrue([self reinitializeServiceWithTargetHostAndScenarioBody:@""]);
-    [ApproovService setApproovTokenPrefix:@"Bearer "];
+    [ApproovService setTokenHeader:@"Approov-Token" prefix:@"Bearer "];
     [MiniSDKAttesterProxyController setNextAttestationDirectiveJSON:
         @"{"
           @"\"operation\":\"fetchApproovToken\","
@@ -335,7 +335,7 @@
     // never sent as an empty-valued header. The SDK returns an empty string when no trace ID is
     // available, so a nil check alone is not sufficient.
     XCTAssertTrue([self reinitializeServiceWithTargetHostAndScenarioBody:@""]);
-    [ApproovService setApproovTraceIDHeader:@"Approov-TraceID"];
+    [ApproovService setTraceIDHeader:@"Approov-TraceID"];
     [MiniSDKAttesterProxyController setNextAttestationDirectiveJSON:
         @"{"
           @"\"operation\":\"fetchApproovToken\","
@@ -354,6 +354,53 @@
     XCTAssertNil(error);
     XCTAssertNil([updatedRequest valueForHTTPHeaderField:@"Approov-TraceID"],
                  @"an empty trace ID must not be sent as an empty-valued header");
+}
+
+#pragma mark - 3.7.0 Shared Names
+
+- (void)testSetInstallAttributesNeedsProtection {
+    NSError *error = nil;
+    [ApproovService initialize:@"" comment:nil error:&error];
+    XCTAssertNil(error);
+    XCTAssertTrue([ApproovService isApproovServiceEnabled]);
+    XCTAssertFalse([ApproovService isApproovProtectionEnabled]);
+
+    XCTAssertFalse([ApproovService setInstallAttributes:@"signed.install.attributes" error:&error]);
+    XCTAssertEqualObjects(error.domain, @"approov");
+    XCTAssertEqualObjects(error.localizedDescription, @"setInstallAttributes: SDK not initialized");
+}
+
+- (void)testServerAdjustedTimeNeedsProtection {
+    NSError *error = nil;
+    [ApproovService initialize:@"" comment:nil error:&error];
+    XCTAssertNil(error);
+
+    XCTAssertEqual([ApproovService getServerAdjustedCurrentTimeMS:&error], 0);
+    XCTAssertEqualObjects(error.domain, @"approov");
+}
+
+- (void)testDeprecatedHeaderNamesSetTheSameState {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+    [ApproovService setApproovTokenHeader:@"X-Token"];
+    [ApproovService setApproovTokenPrefix:@"T "];
+    [ApproovService setApproovTraceIDHeader:@"X-Trace"];
+    XCTAssertEqualObjects([ApproovService getApproovTokenHeader], @"X-Token");
+    XCTAssertEqualObjects([ApproovService getApproovTraceIDHeader], @"X-Trace");
+#pragma clang diagnostic pop
+    XCTAssertEqualObjects([ApproovService getTokenHeader], @"X-Token");
+    XCTAssertEqualObjects([ApproovService getTokenPrefix], @"T ");
+    XCTAssertEqualObjects([ApproovService getTraceIDHeader], @"X-Trace");
+}
+
+- (void)testStandardMutatorsCanBeSetFromObjectiveC {
+    Class alwaysProceed = NSClassFromString(@"ApproovAlwaysProceedMutator");
+    XCTAssertNotNil(alwaysProceed);
+    id mutator = [alwaysProceed valueForKey:@"shared"];
+    [ApproovService setServiceMutator:mutator];
+    XCTAssertEqualObjects([[ApproovService getServiceMutator] description], @"ApproovServiceMutator.ALWAYS_PROCEED");
+    [ApproovService setServiceMutator:nil];
+    XCTAssertEqualObjects([[ApproovService getServiceMutator] description], @"ApproovServiceMutator.CLOSE_FAILURE");
 }
 
 #pragma mark - Secure Strings and Custom JWT

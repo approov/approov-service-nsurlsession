@@ -184,7 +184,7 @@ public extension ApproovServiceMutator {
 
     func handleInterceptorShouldProcessRequest(_ request: URLRequest) throws -> Bool {
         guard let url = request.url else {
-            throw ApproovServiceError.permanentError(message: "handleInterceptorShouldProcessRequest received a request with no URL")
+            throw ApproovStandardDecisions.made(.permanentError(message: "handleInterceptorShouldProcessRequest received a request with no URL"))
         }
         let urlString = url.absoluteString
         let urlStringRange = NSRange(urlString.startIndex..<urlString.endIndex, in: urlString)
@@ -207,78 +207,39 @@ public extension ApproovServiceMutator {
                                            url: String) throws -> Bool {
         let status = approovResults.status
         switch status {
-        case .success:
+        case .success,
+             .noApproovService:
+            // NO_APPROOV_SERVICE proceeds with the trace ID (and the status if it is to be sent in the
+            // token header), as evidence that Approov processing occurred
             return true
+        case .unknownURL,
+             .unprotectedURL:
+            // no Approov headers, as an UNKNOWN_URL host is not added to Approov and an UNPROTECTED_URL
+            // host is a secrets-only API that needs no token
+            return false
         case .noNetwork,
              .poorNetwork,
              .mitmDetected:
-            return false
-        case .noApproovService:
-            if ApproovService.sharedUseApproovStatusIfNoToken() {
+            // a network failure proceeds if the status is to be sent in the token header instead
+            if ApproovService.getUseApproovStatusIfNoToken() {
                 return true
             }
-            return false
-        case .unknownURL,
-             .unprotectedURL:
-            return false
+            throw ApproovStandardDecisions.made(.networkingError(message: "Approov token fetch for " +
+                ApproovRequestPath.loggableURL(url) + ": " + ApproovRequestPath.statusName(status)))
         default:
-            throw ApproovServiceError.permanentError(message: "Approov token fetch for \(url): " +
-                                              Approov.string(from: status))
+            throw ApproovStandardDecisions.made(.permanentError(message: "Approov token fetch for " +
+                ApproovRequestPath.loggableURL(url) + ": " + ApproovRequestPath.statusName(status)))
         }
     }
 
     func handleInterceptorHeaderSubstitutionResult(_ approovResults: ApproovTokenFetchResult,
                                                    header: String) throws -> Bool {
-        let status = approovResults.status
-        switch status {
-        case .success:
-            return true
-        case .rejected:
-            var reasons: [String] = []
-            reasons = approovResults.rejectionReasons.components(separatedBy: ",")
-            throw ApproovServiceError.rejectionError(message: "Header substitution for \(header): rejected",
-                                              ARC: approovResults.arc,
-                                              rejectionReasons: reasons)
-        case .noNetwork,
-             .poorNetwork,
-             .mitmDetected:
-            // Fail closed. Returning true here would substitute using a result that carries no secure
-            // string, and for .mitmDetected it would proceed after the SDK reported interception.
-            // approov-service-urlsession and approov-service-okhttp both throw for these.
-            throw ApproovServiceError.networkingError(message: "Header substitution for \(header): " +
-                                              Approov.string(from: status))
-        case .unknownKey:
-            return false
-        default:
-            throw ApproovServiceError.permanentError(message: "Header substitution for \(header): " +
-                                              Approov.string(from: status))
-        }
+        return standardSubstitution(approovResults)
     }
 
     func handleInterceptorQueryParamSubstitutionResult(_ approovResults: ApproovTokenFetchResult,
                                                        queryKey: String) throws -> Bool {
-        let status = approovResults.status
-        switch status {
-        case .success:
-            return true
-        case .rejected:
-            var reasons: [String] = []
-            reasons = approovResults.rejectionReasons.components(separatedBy: ",")
-            throw ApproovServiceError.rejectionError(message: "Query parameter substitution for \(queryKey): rejected",
-                                              ARC: approovResults.arc,
-                                              rejectionReasons: reasons)
-        case .noNetwork,
-             .poorNetwork,
-             .mitmDetected:
-            // Fail closed, as for header substitution above.
-            throw ApproovServiceError.networkingError(message: "Query parameter substitution for \(queryKey): " +
-                                              Approov.string(from: status))
-        case .unknownKey:
-            return false
-        default:
-            throw ApproovServiceError.permanentError(message: "Query parameter substitution for \(queryKey): " +
-                                              Approov.string(from: status))
-        }
+        return standardSubstitution(approovResults)
     }
 
     func handleInterceptorProcessedRequest(_ request: URLRequest,
@@ -291,6 +252,78 @@ public extension ApproovServiceMutator {
     }
 }
 
+// the substitution decision of both standard mutators, which substitutes on SUCCESS and never aborts a
+// request because of a secure string
+private func standardSubstitution(_ approovResults: ApproovTokenFetchResult) -> Bool {
+    return approovResults.status == .success
+}
+
+// ApproovCloseFailureMutator makes the 3.5.x token decisions, which are also the default implementations: a
+// request proceeds on SUCCESS and NO_APPROOV_SERVICE and fails with an error on any other failure
+@objc(ApproovCloseFailureMutator)
+public final class ApproovCloseFailureMutator: NSObject, ApproovServiceMutator {
+    // the instance to pass to ApproovService.setServiceMutator from Objective-C
+    @objc public static let shared = ApproovCloseFailureMutator()
+
+    private override init() {
+        super.init()
+    }
+
+    public override var description: String {
+        return "ApproovServiceMutator.CLOSE_FAILURE"
+    }
+}
+
+// ApproovAlwaysProceedMutator makes decisions that never abort a request, leaving your backend to decide
+@objc(ApproovAlwaysProceedMutator)
+public final class ApproovAlwaysProceedMutator: NSObject, ApproovServiceMutator {
+    // the instance to pass to ApproovService.setServiceMutator from Objective-C
+    @objc public static let shared = ApproovAlwaysProceedMutator()
+
+    private override init() {
+        super.init()
+    }
+
+    public override var description: String {
+        return "ApproovServiceMutator.ALWAYS_PROCEED"
+    }
+
+    public func handleInterceptorFetchTokenResult(_ approovResults: ApproovTokenFetchResult,
+                                                  url: String) throws -> Bool {
+        switch approovResults.status {
+        case .unknownURL, .unprotectedURL:
+            // no Approov headers for a host not added to Approov or a secrets-only API
+            return false
+        default:
+            // SUCCESS adds the token, while any failure proceeds with the trace ID and any status
+            return true
+        }
+    }
+}
+
+// the standard mutators are static members constrained to their concrete type, since Swift cannot hold a
+// static on the protocol type, so they can be written as .CLOSE_FAILURE wherever a mutator is expected
+public extension ApproovServiceMutator where Self == ApproovCloseFailureMutator {
+    // the 3.5.x decisions, named for decisions that stay fixed
+    static var CLOSE_FAILURE: ApproovCloseFailureMutator {
+        return ApproovCloseFailureMutator.shared
+    }
+
+    // the default decisions of the release, declared as the protocol so stored values keep compiling
+    // when it points elsewhere; the Self constraint only lets it be written as .DEFAULT
+    static var DEFAULT: ApproovServiceMutator {
+        return ApproovCloseFailureMutator.shared
+    }
+}
+
+public extension ApproovServiceMutator where Self == ApproovAlwaysProceedMutator {
+    // the decisions that never abort a request
+    static var ALWAYS_PROCEED: ApproovAlwaysProceedMutator {
+        return ApproovAlwaysProceedMutator.shared
+    }
+}
+
+@available(*, deprecated, message: "Use .DEFAULT or .CLOSE_FAILURE, for example ApproovService.setServiceMutator(.CLOSE_FAILURE).")
 public struct ApproovServiceMutatorDefault: ApproovServiceMutator, CustomStringConvertible {
     public static let shared = ApproovServiceMutatorDefault()
 

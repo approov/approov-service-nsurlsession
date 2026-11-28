@@ -6,6 +6,33 @@ Entries marked **Breaking** need a source change.
 
 ### Changed
 - Uses Approov iOS SDK 3.7.0, which requires iOS 12.0 or later. The minimum iOS version is now 12.0.
+- **Breaking:** A mutator hook that throws an error that is not in `NSURLErrorDomain` fails the request with an `NSURLErrorDomain` error (`NSURLErrorUnknown`) that names the hook, with your error as its underlying error. An `NSURLErrorDomain` error you throw reaches your app unchanged. The standard decisions still give the `approov` error.
+- A failed secure string fetch no longer fails the request. The status name replaces the placeholder, such as `Api-Key: REJECTED`, so a backend that checks the value must expect it. A value that is not a secure string key (`UNKNOWN_KEY`) is left as your app wrote it, as in 3.5.x.
+- A failed token fetch only affects requests to your Approov API domains, the hosts in your pin set. Requests to other hosts are sent unchanged.
+- `NO_APPROOV_SERVICE` sends the request with the trace header. The token header is left out, as in 3.5.x, unless `setUseApproovStatusIfNoToken:` is on.
+- With `setUseApproovStatusIfNoToken:YES` the token header holds the status name, such as `NO_NETWORK`, and network failures proceed instead of failing.
+- APIs added with `approov api -add <domain> -noApproovToken` get their secure strings.
+- The service mutator is asked about every request: `handleInterceptorShouldProcessRequest` decides the exclusions, and `handleInterceptorProcessedRequest` is called when message signing is off too.
+- The loggable token is logged at debug level only, and request logs show the host, not the URL.
+
+### Added
+- The standard mutators `.CLOSE_FAILURE`, the default, which keeps the 3.5.x decisions, and `.ALWAYS_PROCEED`, which never aborts a request. Install one with `ApproovService.setServiceMutator(.ALWAYS_PROCEED)`, or `[ApproovService setServiceMutator:ApproovAlwaysProceedMutator.shared]` in Objective-C.
+- The names shared by all Approov packages: `setTokenHeader:prefix:`, `getTokenHeader`, `getTokenPrefix`, `setTraceIDHeader:`, `getTraceIDHeader`, `getUseApproovStatusIfNoToken`, `isApproovServiceEnabled`, `isApproovProtectionEnabled`, `setInstallAttributes:error:`, `setServiceMutator:` and `getServiceMutator`.
+- `getServerAdjustedCurrentTimeMS`, the current time corrected to the Approov servers' clock where the Approov SDK provides it, otherwise the device clock.
+- `getSubstitutionHeaders` and `getSubstitutionQueryParams`.
+
+### Deprecated
+- `setApproovTokenHeader:`, `getApproovTokenHeader`, `setApproovTokenPrefix:`, `getApproovTokenPrefix`, `setApproovTraceIDHeader:`, `getApproovTraceIDHeader` and `setInstallAttrsInToken:`. Use the shared names above.
+- `ApproovServiceMutatorDefault`. Use `.DEFAULT`, as in `ApproovService.setServiceMutator(.DEFAULT)`.
+
+### Removed
+- **Breaking:** `prefetch` and `setProceedOnNetworkFailure:`, which had no effect.
+
+### Fixed
+- `getLastARC` makes no token fetch of its own. It gives the ARC of the most recent fetch of the package.
+- Requests in flight at once with different binding header values each get a token bound to their own value.
+- Query parameter substitution matches the key as written, substitutes every occurrence, and keeps the placeholder when the URL cannot carry the value.
+- An exclusion pattern that is not a valid regular expression is logged as an error and not added.
 
 ## [3.5.5] - 2026-08-19
 
