@@ -41,6 +41,61 @@
 // tag for logging
 static const NSString *TAG = @"ApproovService";
 
+// the hosts warned of OS trust for the pin set in osTrustPins, guarded by verdictLock
+static NSObject *verdictLock = nil;
+static NSMutableSet<NSString *> *osTrustWarnings = nil;
+static NSDictionary *osTrustPins = nil;
+
+/**
+ * Gets a host as pins are looked up: lower case, with no trailing dot. This is the same as
+ * ApproovRequestPath.normalisedHost in the Swift part of the package.
+ *
+ * @param host is the host to normalise
+ * @return the normalised host
+ */
+static NSString *ApproovNormalisedHost(NSString *host) {
+    NSString *normalised = [host lowercaseString];
+    if ([normalised hasSuffix:@"."]) {
+        normalised = [normalised substringToIndex:normalised.length - 1];
+    }
+    return normalised;
+}
+
+/**
+ * Sets up the state shared by all pinning delegates.
+ */
++ (void)initialize {
+    if (self == [ApproovPinningURLSessionDelegate class]) {
+        verdictLock = [[NSObject alloc] init];
+        osTrustWarnings = [[NSMutableSet alloc] init];
+    }
+}
+
+/**
+ * Logs once per host and pin set that a listed host with no pins and no Managed Trust Roots relies on OS
+ * trust, naming the host and never a pin.
+ *
+ * @param host is the normalised host
+ * @param pins is the current pin set
+ */
++ (void)warnOfOSTrustForHost:(NSString *)host pins:(NSDictionary *)pins {
+    BOOL first = NO;
+    @synchronized(verdictLock) {
+        if (![osTrustPins isEqualToDictionary:pins]) {
+            osTrustPins = [pins copy];
+            [osTrustWarnings removeAllObjects];
+        }
+        if (![osTrustWarnings containsObject:host]) {
+            [osTrustWarnings addObject:host];
+            first = YES;
+        }
+    }
+    if (first) {
+        [ApproovService logWithLevel:ApproovLogLevelWarning
+            format:@"%@: pin verification %@ has no pins and no Managed Trust Roots, so its connections rely on OS trust", TAG, host];
+    }
+}
+
 /**
  * Initialize the SPKI header constants.
  */
@@ -512,21 +567,48 @@ typedef NS_ENUM(NSUInteger, SecCertificateRefError)
         }
     }
 
-    // get the Approov pins for the host domain
-    NSDictionary<NSString *, NSArray<NSString *> *> *approovPins = [ApproovService getPins:@"public-key-sha256"];
+    // get the Approov pins; once initialized the SDK always has them, so pins that cannot be read refuse
+    // the connection
     NSString *host = challenge.protectionSpace.host;
-    NSArray<NSString *> *pinsForHost = approovPins[host];
+    NSDictionary<NSString *, NSArray<NSString *> *> *approovPins = [ApproovService getPins:@"public-key-sha256"];
+    if (approovPins == nil) {
+        [ApproovService logWithLevel:ApproovLogLevelError format:@"%@: pin verification: pins unavailable for %@", TAG, host];
+        return nil;
+    }
 
-    // if there are no pins for the domain (but the host is present) then use any managed trust roots instead
-    if ((pinsForHost != nil) && [pinsForHost count] == 0)
-        pinsForHost = approovPins[@"*"];
-
-    // if we are not pinning then we consider this level of trust to be acceptable
-    if ((pinsForHost == nil) || [pinsForHost count] == 0) {
+    // the pins for the host, looked up without regard to case or a trailing dot; a host that is not listed
+    // is not pinned
+    NSString *wanted = ApproovNormalisedHost(host);
+    BOOL listed = NO;
+    NSMutableArray<NSString *> *pinsForHost = [NSMutableArray array];
+    for (NSString *key in approovPins) {
+        if (![key isKindOfClass:[NSString class]] || [key isEqualToString:@"*"] ||
+            ![ApproovNormalisedHost(key) isEqualToString:wanted]) {
+            continue;
+        }
+        listed = YES;
+        NSArray<NSString *> *pins = approovPins[key];
+        if ([pins isKindOfClass:[NSArray class]]) {
+            [pinsForHost addObjectsFromArray:pins];
+        }
+    }
+    if (!listed) {
         [ApproovService logWithLevel:ApproovLogLevelInfo format:@"%@: host %@ not pinned", TAG, host];
         return serverTrust;
     }
-    
+    if ([pinsForHost count] == 0) {
+        // no pins of its own, so the Managed Trust Roots apply, and with none of those either the
+        // connection relies on OS trust
+        NSArray<NSString *> *trustRoots = approovPins[@"*"];
+        if ([trustRoots isKindOfClass:[NSArray class]]) {
+            [pinsForHost addObjectsFromArray:trustRoots];
+        }
+        if ([pinsForHost count] == 0) {
+            [ApproovPinningURLSessionDelegate warnOfOSTrustForHost:wanted pins:approovPins];
+            return serverTrust;
+        }
+    }
+
     // iterate over the certificate chain
     int certCountInChain = (int)SecTrustGetCertificateCount(serverTrust);
     int indexCurrentCert = 0;
