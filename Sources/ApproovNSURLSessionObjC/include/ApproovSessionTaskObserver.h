@@ -66,6 +66,25 @@ NS_ASSUME_NONNULL_BEGIN
  */
 + (nullable CompletionHandlerType)gatedCompletionHandler:(nullable CompletionHandlerType)completionHandler;
 
+/**
+ * Gets the object whose resume is seen for a task: the task itself when it is a genuine NSURLSessionTask, the task
+ * it wraps when it is a forwarding wrapper that exposes it with a wrappedTask or wrappedObject method, or nil when it
+ * is neither.
+ *
+ * @param sessionTask is the task, or a wrapper of a task
+ * @return the task to observe, or nil if there is none
+ */
++ (nullable NSURLSessionTask *)observableTask:(NSURLSessionTask *)sessionTask;
+
+/**
+ * Takes the error the Approov protection step failed a task with, so that its completion reports that error rather
+ * than the cancellation that stopped the task.
+ *
+ * @param sessionTask is the task that completed
+ * @return the error the task was failed with, or nil if it was not failed
+ */
++ (nullable NSError *)takeFailureForTask:(NSURLSessionTask *)sessionTask;
+
  /**
   * Should be called if a resume is being attempted on the session task and determines if it should be executed or not. The first time an Approov
   * protected task resume call is made the actual resume not executed, but is used as an indicator that the Approov protection should be added. The

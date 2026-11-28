@@ -306,8 +306,12 @@ didReceiveChallenge:(NSURLAuthenticationChallenge *)challenge
 - (void)URLSession:(NSURLSession *)session
               task:(NSURLSessionTask *)task
 didCompleteWithError:(NSError *)error {
-    // a connection the pin check refused is reported as an untrusted certificate, not a cancellation
-    NSError *delivered = [ApproovPinningURLSessionDelegate pinningErrorReplacing:error];
+    // a task the Approov protection step failed reports the error it was failed with, and a connection the pin
+    // check refused is reported as an untrusted certificate, not a cancellation
+    NSError *delivered = [ApproovSessionTaskObserver takeFailureForTask:task];
+    if (delivered == nil) {
+        delivered = [ApproovPinningURLSessionDelegate pinningErrorReplacing:error];
+    }
     if ([self.optionalURLDelegate respondsToSelector:@selector(URLSession:task:didCompleteWithError:)]) {
         [self.optionalURLDelegate URLSession:session task:task didCompleteWithError:delivered];
     }
