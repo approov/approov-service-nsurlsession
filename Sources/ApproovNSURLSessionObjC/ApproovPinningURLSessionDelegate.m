@@ -505,7 +505,33 @@ totalBytesExpectedToWrite:(int64_t)totalBytesExpectedToWrite {
         [self.optionalURLDelegate URLSession:session downloadTask:downloadTask didWriteData:bytesWritten totalBytesWritten:totalBytesWritten totalBytesExpectedToWrite:totalBytesExpectedToWrite];
     }
 }
- 
+
+/**
+ *  Tells the delegate that the WebSocket task successfully negotiated the handshake with the endpoint
+ *  https://developer.apple.com/documentation/foundation/nsurlsessionwebsocketdelegate/3181185-urlsession?language=objc
+ */
+- (void)URLSession:(NSURLSession *)session
+     webSocketTask:(NSURLSessionWebSocketTask *)webSocketTask
+didOpenWithProtocol:(NSString *)protocol API_AVAILABLE(ios(13.0), macos(10.15), watchos(6.0)) {
+    id<NSURLSessionWebSocketDelegate> webSocketDelegate = (id<NSURLSessionWebSocketDelegate>)self.optionalURLDelegate;
+    if ([webSocketDelegate respondsToSelector:@selector(URLSession:webSocketTask:didOpenWithProtocol:)]) {
+        [webSocketDelegate URLSession:session webSocketTask:webSocketTask didOpenWithProtocol:protocol];
+    }
+}
+
+/**
+ *  Tells the delegate that the WebSocket task received a close frame from the server endpoint
+ *  https://developer.apple.com/documentation/foundation/nsurlsessionwebsocketdelegate/3181184-urlsession?language=objc
+ */
+- (void)URLSession:(NSURLSession *)session
+     webSocketTask:(NSURLSessionWebSocketTask *)webSocketTask
+  didCloseWithCode:(NSURLSessionWebSocketCloseCode)closeCode
+            reason:(NSData *)reason API_AVAILABLE(ios(13.0), macos(10.15), watchos(6.0)) {
+    id<NSURLSessionWebSocketDelegate> webSocketDelegate = (id<NSURLSessionWebSocketDelegate>)self.optionalURLDelegate;
+    if ([webSocketDelegate respondsToSelector:@selector(URLSession:webSocketTask:didCloseWithCode:reason:)]) {
+        [webSocketDelegate URLSession:session webSocketTask:webSocketTask didCloseWithCode:closeCode reason:reason];
+    }
+}
 
 // Error codes related to TLS certificate processing
 typedef NS_ENUM(NSUInteger, SecCertificateRefError)
