@@ -589,7 +589,8 @@ public class SignatureParametersFactory {
 #endif
 
         if addCreated || expiresLifetime > 0 {
-            let currentTime = Int64(Date().timeIntervalSince1970)
+            // the times follow the Approov servers' clock, so a wrong device clock does not matter
+            let currentTime = ApproovServiceMutatorBridge.serverAdjustedTimeMS() / 1000
             if addCreated {
                 _ = requestParameters.setCreated(currentTime)
             }
