@@ -43,6 +43,9 @@
 @interface ApproovTaskRegistration: NSObject
 @property (nonatomic, strong, nullable) NSURLSessionConfiguration *sessionConfig;
 @property (nonatomic, copy, nullable) CompletionHandlerType completionHandler;
+// when YES the task is watched only to reject a task delegate that would decide server trust: no Approov token
+// is fetched and the request is not changed. Used for WebSockets, whose wss URL the token fetch cannot process.
+@property (nonatomic) BOOL guardOnly;
 @end
 
 @implementation ApproovTaskRegistration
@@ -192,6 +195,31 @@ static dispatch_queue_t updateRequestQueue;
 }
 
 /**
+ * Determines if a task carries a task delegate that would be offered the server trust challenge, or a redirect,
+ * ahead of the session delegate. Only the session-level challenge selector is checked: connection-level challenges,
+ * server trust among them, are given to that selector and never to the task-level one, so a task delegate that
+ * implements only the task-level callback cannot override pinning and keeps working for its own challenges. This only
+ * applies while Approov is enabled, as otherwise there is no pin check to override.
+ *
+ * @param sessionTask is the task
+ * @return YES if the task delegate could override pinning, NO otherwise
+ */
++ (BOOL)taskDelegateCouldOverridePinning:(NSURLSessionTask *)sessionTask {
+    if (@available(iOS 15.0, macOS 12.0, watchOS 8.0, *)) {
+        if (![ApproovService isApproovEnabled]) {
+            return NO;
+        }
+        id<NSURLSessionTaskDelegate> delegate = sessionTask.delegate;
+        if (delegate == nil) {
+            return NO;
+        }
+        return [delegate respondsToSelector:@selector(URLSession:didReceiveChallenge:completionHandler:)] ||
+            [delegate respondsToSelector:@selector(URLSession:task:willPerformHTTPRedirection:newRequest:completionHandler:)];
+    }
+    return NO;
+}
+
+/**
  * Obtains an ID for the task that can be used consistently in logging. These uses a combination of both the task identifier and the address of the object, as there
  * appears to be a chance that different tasks can be assigned the same identifier, see:
  *   https://stackoverflow.com/questions/22054823/non-unique-nsurlsessiondatatask-taskidentifiers
@@ -235,6 +263,8 @@ static dispatch_queue_t updateRequestQueue;
     ApproovTaskRegistration *registration = [[ApproovTaskRegistration alloc] init];
     registration.sessionConfig = sessionConfig;
     registration.completionHandler = completionHandler;
+    Class webSocketTaskClass = NSClassFromString(@"NSURLSessionWebSocketTask");
+    registration.guardOnly = (webSocketTaskClass != nil) && [observedTask isKindOfClass:webSocketTaskClass];
     @synchronized(registrationLock) {
         objc_setAssociatedObject(observedTask, &registrationKey, registration, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
@@ -275,6 +305,28 @@ static dispatch_queue_t updateRequestQueue;
     }
     NSURLSessionConfiguration *sessionConfig = registration.sessionConfig;
     CompletionHandlerType completionHandler = registration.completionHandler;
+
+    // A task delegate that implements the session-level challenge callback is offered the server trust challenge
+    // ahead of the session delegate, so it would decide pinning for this task and the pinning delegate would never
+    // run, and a task delegate that decides redirects would see, and could send on, what Approov added to the
+    // request. The task delegate cannot be replaced once the task is resumed, so the task fails before it connects.
+    if ([ApproovSessionTaskObserver taskDelegateCouldOverridePinning:sessionTask]) {
+        NSString *message = [NSString stringWithFormat:@"session task %@ rejected: its task delegate implements "
+            "URLSession:didReceiveChallenge:completionHandler: or the redirect callback, and would decide server trust "
+            "or redirects instead of Approov. Pass the delegate to the ApproovNSURLSession initializer instead.", taskID];
+        ApproovLogError(@"%@: %@", TAG, message);
+        NSError *error = [ApproovService createErrorWithType:@"general" message:message];
+        dispatch_async(updateRequestQueue, ^{
+            [ApproovSessionTaskObserver failTask:sessionTask completionHandler:completionHandler error:error];
+        });
+        return NO;
+    }
+
+    // a guard-only task is watched for the check above and nothing else, so its resume is passed on
+    if (registration.guardOnly) {
+        ApproovLogDebug(@"%@: session task %@ is pinned only, with no Approov token", TAG, taskID);
+        return YES;
+    }
 
     // we have a session task that requires Approov protection but adding Approov protection may require network
     // access and we cannot execute it in the context of the caller of this function because that is the main
