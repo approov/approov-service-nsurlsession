@@ -111,6 +111,13 @@ final class LogCollector {
         return lines.filter { $0.0 == level }.map { $0.1 }
     }
 
+    // the levels of the lines that contain a text, in the order they were written
+    func levels(containing text: String) -> [ApproovLogLevel] {
+        lock.lock()
+        defer { lock.unlock() }
+        return lines.filter { $0.1.contains(text) }.map { $0.0 }
+    }
+
     // every line written
     func all() -> [String] {
         lock.lock()

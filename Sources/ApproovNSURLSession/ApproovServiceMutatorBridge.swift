@@ -72,6 +72,8 @@ import ApproovNSURLSessionObjC
             let factory = ApproovDefaultMessageSigning.generateDefaultSignatureParametersFactory()
             if mode == ApproovMessageSigningMode.account.rawValue {
                 _ = factory.setUseAccountMessageSigning()
+            } else if mode == ApproovMessageSigningMode.installAndAccount.rawValue {
+                _ = factory.setUseInstallAndAccountMessageSigning()
             } else {
                 _ = factory.setUseInstallMessageSigning()
             }
