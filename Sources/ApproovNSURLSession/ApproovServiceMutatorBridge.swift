@@ -156,6 +156,26 @@ import ApproovNSURLSessionObjC
                                               signer: signer, recordARC: { self.recordLastARC($0) })
     }
 
+    /**
+     * Gets the follow-up of a redirect without what the package added to the attempt that was redirected,
+     * for the redirect callback. A 307 or 308 follow-up gets the body of that attempt back as data.
+     *
+     * @param request is the follow-up request
+     * @param previous is the attempt that was redirected, the task's current request
+     * @param restoreBody is NO for an upload task, which sends its own body
+     * @return the stripped follow-up, or nil if the package did not protect the attempt
+     */
+    @objc public func redirectFollowUp(_ request: URLRequest, previous: URLRequest?, restoreBody: Bool) -> URLRequest? {
+        guard let record = ApproovRequestPath.protectionRecord(of: previous) ?? ApproovRequestPath.protectionRecord(of: request) else {
+            return nil
+        }
+        var followUp = ApproovRequestPath.stripProtection(request, record: record)
+        if restoreBody, let body = ApproovRequestPath.redirectBody(from: record, for: followUp) {
+            followUp.httpBody = body
+        }
+        return followUp
+    }
+
     @objc public func shouldProcessPinningRequest(_ request: URLRequest) -> Bool {
         return serviceMutator.handlePinningShouldProcessRequest(request)
     }

@@ -56,6 +56,9 @@ typedef NS_ENUM(NSInteger, ApproovLogLevel) {
                              sessionConfig:(NSURLSessionConfiguration * _Nullable)sessionConfig
                                      error:(NSError * _Nullable * _Nullable)error NS_SWIFT_NAME(protectRequest(_:sessionConfig:));
 - (BOOL)shouldProcessPinningRequest:(NSURLRequest * _Nonnull)request;
+- (NSURLRequest * _Nullable)redirectFollowUp:(NSURLRequest * _Nonnull)request
+                                    previous:(NSURLRequest * _Nullable)previous
+                                 restoreBody:(BOOL)restoreBody;
 @end
 
 NS_ASSUME_NONNULL_BEGIN

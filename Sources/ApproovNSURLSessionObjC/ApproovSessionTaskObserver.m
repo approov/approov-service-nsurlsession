@@ -59,6 +59,9 @@ static const NSString *TAG = @"ApproovService";
 // keys for the associated objects holding the registration of a task and the error the task was failed with
 static char registrationKey;
 static char failureKey;
+// the completion gate of a task, kept on the gated handler and then on the task so that a redirect the
+// package refuses can report its error to the completion handler
+static char gateKey;
 
 // lock that makes taking the registration off a task atomic, so that a task is processed exactly once
 static NSObject *registrationLock = nil;
@@ -99,7 +102,7 @@ static dispatch_queue_t updateRequestQueue;
     }
     ApproovTaskCompletionGate *gate = [[ApproovTaskCompletionGate alloc] init];
     gate.completionHandler = completionHandler;
-    return ^(NSData *data, NSURLResponse *response, NSError *error) {
+    CompletionHandlerType gatedHandler = [^(NSData *data, NSURLResponse *response, NSError *error) {
         CompletionHandlerType pendingHandler = nil;
         @synchronized(gate) {
             pendingHandler = gate.completionHandler;
@@ -108,7 +111,9 @@ static dispatch_queue_t updateRequestQueue;
         if (pendingHandler != nil) {
             pendingHandler(data, response, [ApproovPinningURLSessionDelegate pinningErrorReplacing:error]);
         }
-    };
+    } copy];
+    objc_setAssociatedObject(gatedHandler, &gateKey, gate, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    return gatedHandler;
 }
 
 /**
@@ -195,6 +200,26 @@ static dispatch_queue_t updateRequestQueue;
 }
 
 /**
+ * see ApproovSessionTaskObserver.h
+ */
++ (void)failRunningTask:(NSURLSessionTask *)sessionTask error:(NSError *)error {
+    CompletionHandlerType pendingHandler = nil;
+    @synchronized(registrationLock) {
+        objc_setAssociatedObject(sessionTask, &failureKey, error, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        ApproovTaskCompletionGate *gate = objc_getAssociatedObject(sessionTask, &gateKey);
+        if (gate != nil) {
+            @synchronized(gate) {
+                pendingHandler = gate.completionHandler;
+                gate.completionHandler = nil;
+            }
+        }
+    }
+    if (pendingHandler != nil) {
+        pendingHandler(nil, nil, error);
+    }
+}
+
+/**
  * Determines if a task carries a task delegate that would be offered the server trust challenge, or a redirect,
  * ahead of the session delegate. Only the session-level challenge selector is checked: connection-level challenges,
  * server trust among them, are given to that selector and never to the task-level one, so a task delegate that
@@ -259,6 +284,12 @@ static dispatch_queue_t updateRequestQueue;
     if (observedTask != sessionTask) {
         ApproovLogInfo(@"%@: observing %@ through the task it wraps, %@", TAG,
             NSStringFromClass(object_getClass(sessionTask)), NSStringFromClass(object_getClass(observedTask)));
+    }
+    if (completionHandler != nil) {
+        ApproovTaskCompletionGate *gate = objc_getAssociatedObject(completionHandler, &gateKey);
+        if (gate != nil) {
+            objc_setAssociatedObject(observedTask, &gateKey, gate, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
     }
     ApproovTaskRegistration *registration = [[ApproovTaskRegistration alloc] init];
     registration.sessionConfig = sessionConfig;

@@ -84,6 +84,14 @@ NS_ASSUME_NONNULL_BEGIN
  * @return the error the task was failed with, or nil if it was not failed
  */
 + (nullable NSError *)takeFailureForTask:(NSURLSessionTask *)sessionTask;
+/**
+ * Fails a task that is already running, such as one whose redirect the package refuses. The error is kept for
+ * the delegate's didCompleteWithError, and a completion handler gets it now. The caller then stops the task.
+ *
+ * @param sessionTask is the task to fail
+ * @param error is the error the task fails with
+ */
++ (void)failRunningTask:(NSURLSessionTask *)sessionTask error:(NSError *)error;
 
  /**
   * Should be called if a resume is being attempted on the session task and determines if it should be executed or not. The first time an Approov

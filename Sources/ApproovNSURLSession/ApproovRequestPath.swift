@@ -329,6 +329,9 @@ enum ApproovRequestPath {
     static func protect(_ request: URLRequest, sessionConfig: URLSessionConfiguration?,
                         mutator: ApproovServiceMutator, signer: ApproovServiceMutator?,
                         recordARC: (String) -> Void) throws -> URLRequest {
+        // a request the package already protected, sent again, is first put back as the app wrote it, so
+        // that a substituted secret is never looked up as a key and nothing is added twice
+        let request = stripProtection(request)
         guard let url = request.url else {
             ApproovLog.log(.info, "ApproovService: no url provided")
             return request
@@ -438,7 +441,128 @@ enum ApproovRequestPath {
                 try signer.handleInterceptorProcessedRequest(updated, changes: changes)
             }
         }
-        return updated
+        return recordingProtection(of: request, in: updated)
+    }
+
+    // the request property holding what the package changed on a request, which never holds a value the
+    // package installed, only its digest
+    private static let protectionKey = "io.approov.service.nsurlsession.protection"
+
+    // a digest of a header value as the network stack keeps it, trimmed of surrounding whitespace
+    private static func headerDigest(_ value: String) -> String {
+        let trimmed = value.trimmingCharacters(in: .whitespaces)
+        return ApproovDefaultMessageSigning.sha256(data: Data(trimmed.utf8)).base64EncodedString()
+    }
+
+    // a copy of a request with the protection record set, or removed when it is nil
+    private static func settingProtection(_ record: [String: Any]?, on request: URLRequest) -> URLRequest {
+        guard let mutable = (request as NSURLRequest).mutableCopy() as? NSMutableURLRequest else {
+            return request
+        }
+        if let record {
+            URLProtocol.setProperty(record, forKey: protectionKey, in: mutable)
+        } else {
+            URLProtocol.removeProperty(forKey: protectionKey, in: mutable)
+        }
+        return mutable as URLRequest
+    }
+
+    /**
+     * Gets the record of what the package changed on a request it protected.
+     *
+     * @param request is the request
+     * @return the record, or nil if the package did not protect the request
+     */
+    static func protectionRecord(of request: URLRequest?) -> [String: Any]? {
+        guard let request else {
+            return nil
+        }
+        return URLProtocol.property(forKey: protectionKey, in: request) as? [String: Any]
+    }
+
+    /**
+     * Records on the protected request what the package changed from the app's request: each header it
+     * added or changed, with the app's own value and a digest of the installed one, the URL before and
+     * after query substitution, and any body set as data, with its method. The body is kept so that a 307
+     * or 308 follow-up, which carries the body as a stream, can be given its body again as data.
+     *
+     * @param original is the request as the app made it
+     * @param protected is the request the package protected
+     * @return the protected request carrying the record
+     */
+    private static func recordingProtection(of original: URLRequest, in protected: URLRequest) -> URLRequest {
+        let before = original.allHTTPHeaderFields ?? [:]
+        var headers: [[String: Any]] = []
+        for (name, value) in protected.allHTTPHeaderFields ?? [:] {
+            let appValue = before.first { $0.key.caseInsensitiveCompare(name) == .orderedSame }?.value
+            if appValue == value {
+                continue
+            }
+            var entry: [String: Any] = ["name": name, "installed": headerDigest(value)]
+            if let appValue {
+                entry["app"] = appValue
+            }
+            headers.append(entry)
+        }
+        var record: [String: Any] = ["headers": headers]
+        if let originalURL = original.url, let protectedURL = protected.url, originalURL != protectedURL {
+            record["originalURL"] = originalURL.absoluteString
+            record["protectedURL"] = protectedURL.absoluteString
+        }
+        if headers.isEmpty && record["protectedURL"] == nil {
+            return protected
+        }
+        if let body = original.httpBody {
+            record["body"] = body
+            record["method"] = original.httpMethod ?? "GET"
+        }
+        return settingProtection(record, on: protected)
+    }
+
+    /**
+     * Gets the body of a protected attempt for its redirect follow-up, if the follow-up carries the body
+     * as a stream and keeps the method, as a 307 or 308 follow-up does. The stream itself is never read.
+     *
+     * @param record is the record of the attempt that was redirected
+     * @param followUp is the follow-up request
+     * @return the body of the attempt, or nil if the follow-up does not carry it as a stream
+     */
+    static func redirectBody(from record: [String: Any]?, for followUp: URLRequest) -> Data? {
+        guard let record, let body = record["body"] as? Data, let method = record["method"] as? String,
+              followUp.httpBody == nil, followUp.httpBodyStream != nil,
+              (followUp.httpMethod ?? "GET") == method else {
+            return nil
+        }
+        return body
+    }
+
+    /**
+     * Strips what the package added to a request it protected. A header still holding the value the
+     * package installed is restored to the app's own value, or removed if the app had none, while a header
+     * the app changed since is kept. A substituted query is restored to the app's placeholder only if the
+     * URL is still the one the protection was applied to. Any other URL is left exactly as it is.
+     *
+     * @param request is the request, which may be a later attempt of a protected request
+     * @param record is the record of the protection, by default the one the request carries
+     * @return the request without the package's protection
+     */
+    static func stripProtection(_ request: URLRequest, record: [String: Any]? = nil) -> URLRequest {
+        guard let record = record ?? protectionRecord(of: request) else {
+            return request
+        }
+        var stripped = request
+        for entry in record["headers"] as? [[String: Any]] ?? [] {
+            guard let name = entry["name"] as? String, let installed = entry["installed"] as? String,
+                  let current = stripped.value(forHTTPHeaderField: name), headerDigest(current) == installed else {
+                continue
+            }
+            stripped.setValue(entry["app"] as? String, forHTTPHeaderField: name)
+        }
+        if let protectedURL = record["protectedURL"] as? String, stripped.url?.absoluteString == protectedURL,
+           let originalURL = (record["originalURL"] as? String).flatMap({ URL(string: $0) }) {
+            stripped.url = originalURL
+        }
+        return settingProtection(nil, on: stripped)
     }
 
     /**

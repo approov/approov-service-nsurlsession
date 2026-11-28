@@ -326,10 +326,47 @@ didCompleteWithError:(NSError *)error {
 willPerformHTTPRedirection:(NSHTTPURLResponse *)response
         newRequest:(NSURLRequest *)request
  completionHandler:(void (^)(NSURLRequest *))completionHandler {
+    // what the package added to the attempt that was redirected is stripped before anyone sees the follow-up,
+    // which is then protected as a new request for its target. An attempt the package did not protect is
+    // followed as it is. An upload task sends its own body, so its follow-up keeps the request as it is.
+    NSURLRequest *followUp = request;
+    BOOL wasProtected = NO;
+    id<ApproovServiceMutatorBridgeProtocol> bridge = [ApproovService mutatorBridge];
+    if (bridge != nil) {
+        NSURLRequest *stripped = [bridge redirectFollowUp:request previous:task.currentRequest
+                                              restoreBody:![task isKindOfClass:[NSURLSessionUploadTask class]]];
+        if (stripped != nil) {
+            followUp = stripped;
+            wasProtected = YES;
+        }
+    }
+    void (^protect)(NSURLRequest *) = ^(NSURLRequest *next) {
+        if ((next == nil) || !wasProtected || ![ApproovService isApproovEnabled]) {
+            completionHandler(next);
+            return;
+        }
+        // the token fetch may take a while, so it is not made on the delegate queue
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+            NSError *error = nil;
+            NSURLRequest *protectedRequest = [ApproovService updateRequestWithApproov:next
+                                                                        sessionConfig:session.configuration
+                                                                                error:&error];
+            if (error != nil) {
+                // the redirect fails the request, which reports the error rather than its cancellation or
+                // the redirect response
+                [ApproovSessionTaskObserver failRunningTask:task error:error];
+                completionHandler(nil);
+                [task cancel];
+            } else {
+                completionHandler(protectedRequest);
+            }
+        });
+    };
     if ([self.optionalURLDelegate respondsToSelector:@selector(URLSession:task:willPerformHTTPRedirection:newRequest:completionHandler:)]) {
-        [self.optionalURLDelegate URLSession:session task:task willPerformHTTPRedirection:response newRequest:request completionHandler:completionHandler];
+        [self.optionalURLDelegate URLSession:session task:task willPerformHTTPRedirection:response newRequest:followUp
+                           completionHandler:protect];
     } else {
-        completionHandler(request);
+        protect(followUp);
     }
 }
 
