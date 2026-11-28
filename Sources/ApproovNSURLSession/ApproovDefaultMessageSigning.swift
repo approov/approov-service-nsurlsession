@@ -121,8 +121,16 @@ public class ApproovDefaultMessageSigning: ApproovServiceMutator, CustomStringCo
      * - Returns: The generated `SignatureParameters`, or `nil` if no factory is available.
      */
     private func buildSignatureParameters(provider: ApproovURLSessionComponentProvider, changes: ApproovRequestMutations) throws -> SignatureParameters? {
-        let factory = hostFactories[provider.getAuthority()] ?? defaultFactory
-        return try factory?.buildSignatureParameters(provider: provider, changes: changes)
+        return try factoryFor(provider)?.buildSignatureParameters(provider: provider, changes: changes)
+    }
+
+    // the factory for the request's host, matched without regard to case or port, or the default one
+    private func factoryFor(_ provider: ApproovURLSessionComponentProvider) -> SignatureParametersFactory? {
+        let host = ApproovRequestPath.normalisedHost(provider.getRequest().url?.host ?? "")
+        for (hostName, factory) in hostFactories where ApproovRequestPath.normalisedHost(hostName) == host {
+            return factory
+        }
+        return defaultFactory
     }
 
     private static func withoutSignatureHeaders(_ request: URLRequest) -> URLRequest {
@@ -731,23 +739,49 @@ class ApproovURLSessionComponentProvider: ComponentProvider {
         return request.httpMethod ?? "GET"
     }
 
+    // @authority: the host in lower case, with the port unless it is the scheme's default
     public func getAuthority() -> String {
-        return request.url?.host ?? ""
+        guard let url = request.url, let host = url.host else {
+            return ""
+        }
+        if let port = url.port, !ApproovURLSessionComponentProvider.isDefaultPort(port, scheme: url.scheme) {
+            return "\(host.lowercased()):\(port)"
+        }
+        return host.lowercased()
+    }
+
+    // true if a port is the default port of a scheme: 443 for https, 80 for http
+    private static func isDefaultPort(_ port: Int, scheme: String?) -> Bool {
+        let scheme = scheme?.lowercased()
+        return (scheme == "https" && port == 443) || (scheme == "http" && port == 80)
     }
 
     public func getScheme() -> String {
         return request.url?.scheme ?? "http"
     }
 
+    // @target-uri: the URL as it is sent, with its percent-encoding, without the fragment and without
+    // the scheme's default port, and with the path "/" if it has a host and no path
     public func getTargetUri() -> String {
-        guard let url = request.url,
-              var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
-            return request.url?.absoluteString ?? ""
+        guard let url = request.url else {
+            return ""
         }
-        if components.host != nil && components.percentEncodedPath.isEmpty {
-            components.percentEncodedPath = "/"
+        let hasDefaultPort = url.port.map { ApproovURLSessionComponentProvider.isDefaultPort($0, scheme: url.scheme) } ?? false
+        if var components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+           hasDefaultPort || (components.host != nil && components.percentEncodedPath.isEmpty) {
+            if hasDefaultPort {
+                components.port = nil
+            }
+            if components.host != nil && components.percentEncodedPath.isEmpty {
+                components.percentEncodedPath = "/"
+            }
+            components.fragment = nil
+            if let target = components.string {
+                return target
+            }
         }
-        return components.string ?? url.absoluteString
+        let target = url.absoluteString
+        return target.firstIndex(of: "#").map { String(target[..<$0]) } ?? target
     }
 
     public func getRequestTarget() -> String {
@@ -758,6 +792,7 @@ class ApproovURLSessionComponentProvider: ComponentProvider {
         return target
     }
 
+    // @path: as written in the URL, never percent-decoded, and "/" if the URL has no path
     public func getPath() -> String {
         let path = urlComponents()?.percentEncodedPath ?? request.url?.path ?? ""
         if path.isEmpty, request.url != nil {
