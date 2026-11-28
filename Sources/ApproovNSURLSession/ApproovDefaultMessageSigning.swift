@@ -198,7 +198,7 @@ public class ApproovDefaultMessageSigning: ApproovServiceMutator, CustomStringCo
             // below so it cannot be swallowed.
             let alg = params.getAlg()
             guard alg == ApproovDefaultMessageSigning.ALG_ES256 || alg == ApproovDefaultMessageSigning.ALG_HS256 else {
-                throw ApproovServiceError.permanentError(message: "Unsupported algorithm identifier: \(alg ?? "unknown")")
+                throw ApproovRequestPathError.configuration("Unsupported algorithm identifier: \(alg ?? "none")")
             }
 
             // Message signing is fail-open from here: any failure to
@@ -615,7 +615,7 @@ public class SignatureParametersFactory {
         if bodyDigestAlgorithm != nil {
             let bodyDigestCreated = try generateBodyDigest(provider: provider, requestParameters: requestParameters)
             if !bodyDigestCreated && bodyDigestRequired {
-                throw ApproovServiceError.permanentError(message: "Failed to create required body digest")
+                throw ApproovRequestPathError.configuration("Failed to create required body digest")
             }
         }
 
@@ -653,35 +653,23 @@ public class SignatureParametersFactory {
         case ApproovDefaultMessageSigning.DIGEST_SHA512:
             digest = SignatureParametersFactory.sha512(data: body)
         default:
-            throw ApproovServiceError.permanentError(message: "Unsupported body digest algorithm: \(bodyDigestAlg)")
+            throw ApproovRequestPathError.configuration("Unsupported body digest algorithm: \(bodyDigestAlg)")
         }
 
-        // Add the digest header to the request. A serialization failure aborts the request only when
-        // the digest is REQUIRED: the fail-open policy treats a header serialization failure
-        // and a non-required body digest that cannot be generated as fail-open cases, so returning
-        // false here lets the caller proceed unsigned. Previously this threw regardless of
-        // `bodyDigestRequired`, from outside the fail-open block, which contradicted both section 5
-        // and this layer's own documented policy.
-        do {
-            guard let digestHeader = try SFV.serializeDictionary(key: bodyDigestAlg, data: digest) else {
-                if bodyDigestRequired {
-                    throw ApproovServiceError.permanentError(message: "Failed to serialize required Content-Digest header")
-                }
-                os_log("ApproovService: failed to serialize Content-Digest header, proceeding without a body digest", type: .error)
-                return false
-            }
-            // Replace any existing digest so re-processing the same request
-            // does not accumulate duplicate Content-Digest headers.
-            request.setValue(digestHeader, forHTTPHeaderField: "Content-Digest")
-            provider.setRequest(request)
-        } catch let error {
+        // add the digest header to the request. A serialization failure aborts the request only when
+        // the digest is required, otherwise the request proceeds without a body digest
+        let digestHeader = try? SFV.serializeDictionary(key: bodyDigestAlg, data: digest)
+        guard let digestHeader else {
             if bodyDigestRequired {
-                throw ApproovServiceError.permanentError(message: "Failed to serialize required Content-Digest header: \(error)")
+                throw ApproovRequestPathError.configuration("Failed to serialize the required body digest header")
             }
-            os_log("ApproovService: failed to serialize Content-Digest header, proceeding without a body digest: %@",
-                   type: .error, error.localizedDescription)
+            ApproovLog.log(.error, "ApproovService: failed to serialize Content-Digest header, proceeding without a body digest")
             return false
         }
+        // replace any existing digest so that processing the same request again does not add a
+        // second Content-Digest header
+        request.setValue(digestHeader, forHTTPHeaderField: "Content-Digest")
+        provider.setRequest(request)
         _ = requestParameters.addComponentIdentifier("Content-Digest")
         return true
     }

@@ -46,6 +46,7 @@ final class ApproovDefaultMessageSigningTests: XCTestCase {
 
         XCTAssertThrowsError(try signer.processedRequest(staleSignedRequest(), changes: tokenChanges())) { error in
             XCTAssertTrue(error.localizedDescription.contains("Unsupported algorithm identifier"))
+            XCTAssertEqual((error as NSError).domain, NSURLErrorDomain)
         }
     }
 

@@ -469,6 +469,7 @@
                                                                       error:&error];
 
     XCTAssertNotNil(error);
+    XCTAssertEqualObjects(error.domain, NSURLErrorDomain);
     XCTAssertTrue([error.localizedDescription containsString:@"required body digest"]);
     XCTAssertNil([updatedRequest valueForHTTPHeaderField:@"Signature"]);
     XCTAssertNil([updatedRequest valueForHTTPHeaderField:@"Signature-Input"]);
