@@ -3,7 +3,7 @@
 ![Swift Package Manager](https://img.shields.io/github/v/tag/approov/approov-service-nsurlsession?logo=swift&logoColor=white&label=SwiftPM)
 ![CocoaPods](https://img.shields.io/cocoapods/v/approov-service-nsurlsession?logo=cocoapods&logoColor=white&label=CocoaPods)
 ![Platform](https://img.shields.io/badge/platform-iOS%2011%2B%20%7C%20watchOS%209%2B-lightgrey?logo=apple&logoColor=white)
-![Approov SDK](https://img.shields.io/badge/Approov%20SDK-3.5.3-6f42c1?logo=apple&logoColor=white)
+![Approov SDK](https://img.shields.io/badge/Approov%20SDK-3.7.0-6f42c1?logo=apple&logoColor=white)
 ![Message Signing](https://img.shields.io/badge/Message%20Signing-RFC%209421-1f6feb)
 ![Build](https://github.com/approov/approov-service-nsurlsession/actions/workflows/build_and_test.yml/badge.svg)
 
@@ -13,7 +13,7 @@ This page provides all the steps for integrating Approov into your app. Addition
 
 To follow this guide you should have received an onboarding email for a trial or paid [Approov](https://www.approov.io) account.
 
-Note that the minimum requirements are iOS 11 and watchOS 9. You cannot use Approov in apps that support platform versions older than these.
+Note that the minimum requirements are iOS 12 and watchOS 9. You cannot use Approov in apps that support platform versions older than these.
 
 ## Adding the Approov Service Dependency
 
@@ -28,8 +28,8 @@ The Approov integration is available via [`CocoaPods`](https://cocoapods.org/). 
 ```
 target 'YourApplication' do
     use_frameworks!
-    platform :ios, '11.0'
-    pod 'approov-service-nsurlsession', '3.5.5'
+    platform :ios, '12.0'
+    pod 'approov-service-nsurlsession', '3.7.0'
 end
 ```
 
@@ -47,7 +47,7 @@ Alternatively, you can add the dependency using Swift Package Manager. Add the f
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/approov/approov-service-nsurlsession.git", from: "3.5.5"),
+    .package(url: "https://github.com/approov/approov-service-nsurlsession.git", from: "3.7.0"),
 ]
 ```
 
@@ -63,8 +63,8 @@ and Swift Package Manager integrations above pull it in as a transitive dependen
 
 | Requirement | Value |
 |---|---|
-| Minimum deployment target | iOS 11, watchOS 9 |
-| Bundled Approov SDK | 3.5.3 (SwiftPM pins it exactly; CocoaPods allows `~> 3.5.3`) |
+| Minimum deployment target | iOS 12, watchOS 9 |
+| Bundled Approov SDK | 3.7.0 (SwiftPM pins it exactly; CocoaPods allows `~> 3.7.0`) |
 | Swift toolchain | 5.9 or later |
 | Networking entitlement | none beyond the standard outbound network access an app already has |
 

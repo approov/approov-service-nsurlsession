@@ -3,10 +3,10 @@ import Foundation
 import PackageDescription
 
 // The release tag for this version of ApproovNSURLSession.
-let releaseTAG = "3.5.5"
+let releaseTAG = "3.7.0"
 
 // Production Approov SDK package version used by the public library products.
-let sdkVersion: Version = "3.5.3"
+let sdkVersion: Version = "3.7.0"
 let productionApproovPackageName = "approov-ios-sdk"
 
 // TESTING ONLY:
@@ -18,7 +18,7 @@ let testingMiniSDKPackageName = "mini-sdk-ios"
 let testingMiniSDKPath = ProcessInfo.processInfo.environment["APPROOV_MINI_SDK_PATH"]
 let approovPackageName = useMiniSDKForTests ? testingMiniSDKPackageName : productionApproovPackageName
 let packagePlatforms: [SupportedPlatform] = [
-    .iOS(.v11),
+    .iOS(.v12),
     .watchOS(.v9),
 ] + (useMiniSDKForTests ? [.macOS(.v13)] : [])
 

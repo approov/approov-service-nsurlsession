@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.7.0] - YYYY-MM-DD
+
+Entries marked **Breaking** need a source change.
+
+### Changed
+- Uses Approov iOS SDK 3.7.0, which requires iOS 12.0 or later. The minimum iOS version is now 12.0.
+
 ## [3.5.5] - 2026-08-19
 
 ### Fixed

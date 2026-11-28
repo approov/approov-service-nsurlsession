@@ -54,11 +54,12 @@ jobs:
         with:
           repository: approov/core-service-layers-testing
           token: ${{ secrets.CORE_SERVICE_LAYERS_TESTING_PAT }}
-          ref: a5adaaccd18b53d4511cd65987b5ac25517b8c9c
+          # this branch carries the test harness for this release line
+          ref: spec/okhttp-release-3.7.0
           path: core-service-layers-testing
 
       - name: Configure mini-SDK path
-        run: echo "APPROOV_MINI_SDK_PATH=$GITHUB_WORKSPACE/core-service-layers-testing/mini-sdk/ios" >> "$GITHUB_ENV"
+        run: echo "APPROOV_MINI_SDK_PATH=$GITHUB_WORKSPACE/core-service-layers-testing/mini-sdk-3.7.0/ios" >> "$GITHUB_ENV"
 
       # -----------------------------------------------------------------------
       # 3. Verify worker endpoints (with auto-redeploy)
