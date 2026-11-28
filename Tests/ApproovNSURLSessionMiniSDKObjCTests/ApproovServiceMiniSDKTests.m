@@ -278,56 +278,58 @@
     XCTAssertEqualObjects(userProperty, expected);
 }
 
-- (void)testSuccessWithEmptyTokenOmitsTheTokenHeader {
-    // Missing Artifacts Fallback: with no token available and the
-    // status fallback disabled, the header must be OMITTED - not sent empty, and not sent as the prefix
-    // alone. A domain registered for secure-string substitution or pinning only reaches exactly this
-    // shape: the fetch succeeds but no token is minted for it.
-    XCTAssertTrue([self reinitializeServiceWithTargetHostAndScenarioBody:@""]);
-    [ApproovService setTokenHeader:@"Approov-Token" prefix:@"Bearer "];
+// starts the package as a new app process would, with the account configuration and no scenario
+- (void)startWithoutScenario {
+    [MiniSDKAttesterProxyController reset];
+    [MiniSDKAttesterProxyController resetSdkForTesting];
+    [ApproovService resetForTesting];
+    [ApproovService setLoggingLevel:ApproovLogLevelOff];
+    NSError *error = nil;
+    [ApproovService initialize:[self validInitialConfig] comment:nil error:&error];
+    XCTAssertNil(error);
+}
+
+// sends a request to the target after a NO_APPROOV_SERVICE token fetch, which gives no token
+- (NSURLRequest *)updateRequestAfterNoApproovService {
     [MiniSDKAttesterProxyController setNextAttestationDirectiveJSON:
         @"{"
           @"\"operation\":\"fetchApproovToken\","
           @"\"response\":{"
-            @"\"status\":\"SUCCESS\","
+            @"\"status\":\"NO_APPROOV_SERVICE\","
             @"\"token\":\"\""
           @"}"
         @"}"];
-
     NSURLRequest *request = [NSURLRequest requestWithURL:[NSURL URLWithString:[self targetURLString]]];
     NSError *error = nil;
     NSURLRequest *updatedRequest = [ApproovService updateRequestWithApproov:request
                                                               sessionConfig:[NSURLSessionConfiguration ephemeralSessionConfiguration]
                                                                       error:&error];
-
     XCTAssertNil(error);
-    NSString *tokenHeader = [updatedRequest valueForHTTPHeaderField:@"Approov-Token"];
+    return updatedRequest;
+}
+
+- (void)testNoTokenOmitsTheTokenHeader {
+    // with no token and the status fallback off, the header is left out: not sent empty, and not sent
+    // as the prefix alone
+    [self startWithoutScenario];
+    [ApproovService setTokenHeader:@"Approov-Token" prefix:@"Bearer "];
+
+    NSString *tokenHeader = [[self updateRequestAfterNoApproovService] valueForHTTPHeaderField:@"Approov-Token"];
+
     XCTAssertNil(tokenHeader,
                  @"expected the token header to be omitted, got %@", tokenHeader ? [NSString stringWithFormat:@"\"%@\"", tokenHeader] : @"nil");
 }
 
-- (void)testEmptyTokenWithStatusFallbackEnabledSendsTheStatus {
-    // The counterpart: setUseApproovStatusIfNoToken is the supported way to give the backend evidence
-    // that Approov ran, so with it enabled the header carries the status rather than being omitted.
-    XCTAssertTrue([self reinitializeServiceWithTargetHostAndScenarioBody:@""]);
+- (void)testNoTokenWithStatusFallbackEnabledSendsTheStatus {
+    // setUseApproovStatusIfNoToken gives the backend evidence that Approov ran, so the header carries
+    // the status name after the prefix
+    [self startWithoutScenario];
+    [ApproovService setTokenHeader:@"Approov-Token" prefix:@"Bearer "];
     [ApproovService setUseApproovStatusIfNoToken:YES];
-    [MiniSDKAttesterProxyController setNextAttestationDirectiveJSON:
-        @"{"
-          @"\"operation\":\"fetchApproovToken\","
-          @"\"response\":{"
-            @"\"status\":\"SUCCESS\","
-            @"\"token\":\"\""
-          @"}"
-        @"}"];
 
-    NSURLRequest *request = [NSURLRequest requestWithURL:[NSURL URLWithString:[self targetURLString]]];
-    NSError *error = nil;
-    NSURLRequest *updatedRequest = [ApproovService updateRequestWithApproov:request
-                                                              sessionConfig:[NSURLSessionConfiguration ephemeralSessionConfiguration]
-                                                                      error:&error];
+    NSURLRequest *updatedRequest = [self updateRequestAfterNoApproovService];
 
-    XCTAssertNil(error);
-    XCTAssertEqualObjects([updatedRequest valueForHTTPHeaderField:@"Approov-Token"], @"SUCCESS");
+    XCTAssertEqualObjects([updatedRequest valueForHTTPHeaderField:@"Approov-Token"], @"Bearer NO_APPROOV_SERVICE");
 }
 
 - (void)testEmptyTraceIDDoesNotProduceAnEmptyHeader {
