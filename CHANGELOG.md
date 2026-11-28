@@ -1,6 +1,6 @@
 # Changelog
 
-## [3.7.0] - YYYY-MM-DD
+## [3.7.0] - 2026-11-28
 
 Entries marked **Breaking** need a source change.
 
