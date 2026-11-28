@@ -116,8 +116,9 @@ completionHandler:(void (^)(NSData *data, NSURLResponse *response, NSError *erro
  */
 - (NSURLSessionDataTask *)dataTaskWithRequest:(NSURLRequest *)request
                             completionHandler:(void (^)(NSData *data, NSURLResponse *response, NSError *error))completionHandler {
-    NSURLSessionDataTask *sessionDataTask = [self.pinnedURLSession dataTaskWithRequest:request completionHandler:completionHandler];
-    [ApproovService interceptSessionTask:sessionDataTask sessionConfig:self.config completionHandler:completionHandler];
+    CompletionHandlerType gatedHandler = [ApproovSessionTaskObserver gatedCompletionHandler:completionHandler];
+    NSURLSessionDataTask *sessionDataTask = [self.pinnedURLSession dataTaskWithRequest:request completionHandler:gatedHandler];
+    [ApproovService interceptSessionTask:sessionDataTask sessionConfig:self.config completionHandler:gatedHandler];
     return sessionDataTask;
 }
 
@@ -150,10 +151,12 @@ completionHandler:(void (^)(NSData *data, NSURLResponse *response, NSError *erro
  */
 - (NSURLSessionDownloadTask *)downloadTaskWithRequest:(NSURLRequest *)request
                                     completionHandler:(void (^)(NSURL *location, NSURLResponse *response, NSError *error))completionHandler {
+    CompletionHandlerType gatedHandler = [ApproovSessionTaskObserver
+        gatedCompletionHandler:(CompletionHandlerType)completionHandler];
     NSURLSessionDownloadTask *sessionDownloadTask = [self.pinnedURLSession downloadTaskWithRequest:request
-        completionHandler:completionHandler];
+        completionHandler:(void (^)(NSURL *location, NSURLResponse *response, NSError *error))gatedHandler];
     [ApproovService interceptSessionTask:sessionDownloadTask sessionConfig:self.config
-        completionHandler:(CompletionHandlerType)completionHandler];
+        completionHandler:gatedHandler];
     return sessionDownloadTask;
 }
 
@@ -170,8 +173,11 @@ completionHandler:(void (^)(NSData *data, NSURLResponse *response, NSError *erro
  */
 - (NSURLSessionDownloadTask *)downloadTaskWithResumeData:(NSData *)resumeData
                                        completionHandler:(void (^)(NSURL *location, NSURLResponse *response, NSError *error))completionHandler {
-    // Approov protection is not provided for this
-    return [self.pinnedURLSession downloadTaskWithResumeData:resumeData completionHandler:completionHandler];
+    // Approov protection is not provided for this, but the handler hears of a refused pin as for any other task
+    CompletionHandlerType gatedHandler = [ApproovSessionTaskObserver
+        gatedCompletionHandler:(CompletionHandlerType)completionHandler];
+    return [self.pinnedURLSession downloadTaskWithResumeData:resumeData
+        completionHandler:(void (^)(NSURL *location, NSURLResponse *response, NSError *error))gatedHandler];
 }
 
 /**
@@ -190,10 +196,11 @@ completionHandler:(void (^)(NSData *data, NSURLResponse *response, NSError *erro
 - (NSURLSessionUploadTask *)uploadTaskWithRequest:(NSURLRequest *)request
         fromFile:(NSURL *)fileURL
         completionHandler:(void (^)(NSData *data, NSURLResponse *response, NSError *error))completionHandler {
+    CompletionHandlerType gatedHandler = [ApproovSessionTaskObserver gatedCompletionHandler:completionHandler];
     NSURLSessionUploadTask *sessionUploadTask = [self.pinnedURLSession uploadTaskWithRequest:request
-            fromFile:fileURL completionHandler:completionHandler];
+            fromFile:fileURL completionHandler:gatedHandler];
     [ApproovService interceptSessionTask:sessionUploadTask sessionConfig:self.config
-            completionHandler:completionHandler];
+            completionHandler:gatedHandler];
     return sessionUploadTask;
 }
 
@@ -222,9 +229,10 @@ completionHandler:(void (^)(NSData *data, NSURLResponse *response, NSError *erro
 - (NSURLSessionUploadTask *)uploadTaskWithRequest:(NSURLRequest *)request
          fromData:(NSData *)bodyData
          completionHandler:(void (^)(NSData *data, NSURLResponse *response, NSError *error))completionHandler {
+    CompletionHandlerType gatedHandler = [ApproovSessionTaskObserver gatedCompletionHandler:completionHandler];
     NSURLSessionUploadTask *sessionUploadTask = [self.pinnedURLSession uploadTaskWithRequest:request
-        fromData:bodyData completionHandler:completionHandler];
-    [ApproovService interceptSessionTask:sessionUploadTask sessionConfig:self.config completionHandler:completionHandler];
+        fromData:bodyData completionHandler:gatedHandler];
+    [ApproovService interceptSessionTask:sessionUploadTask sessionConfig:self.config completionHandler:gatedHandler];
     return sessionUploadTask;
 }
 

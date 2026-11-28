@@ -22,6 +22,19 @@
 // ApproovPinningURLSessionDelegate provides a delegate for applying the dynamic pins provided by Approov
 @interface ApproovPinningURLSessionDelegate: NSObject <NSURLSessionDelegate, NSURLSessionTaskDelegate, NSURLSessionDataDelegate, NSURLSessionDownloadDelegate>
 - (instancetype)initWithDelegate:(id<NSURLSessionDelegate>)delegate;
+
+/**
+ * Restates the cancellation of a task whose connection the pin check refused as
+ * NSURLErrorServerCertificateUntrusted, so the app does not read it as its own cancellation. The
+ * cancellation is kept as the underlying error, and any other error passes through unchanged.
+ *
+ * @param error is the error the task completed with
+ * @return the error to report to the app
+ */
++ (NSError *)pinningErrorReplacing:(NSError *)error;
+#ifdef APPROOV_TESTING
++ (void)resetForTesting;
+#endif
 @end
 
 #endif

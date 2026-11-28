@@ -21,6 +21,15 @@
 
 #import "ApproovSessionTaskObserver.h"
 #import "ApproovService.h"
+#import "ApproovPinningURLSessionDelegate.h"
+
+// ApproovTaskCompletionGate holds a completion handler until it is called for the first time
+@interface ApproovTaskCompletionGate: NSObject
+@property (nonatomic, copy, nullable) CompletionHandlerType completionHandler;
+@end
+
+@implementation ApproovTaskCompletionGate
+@end
 
 @implementation ApproovSessionTaskObserver
 
@@ -51,6 +60,27 @@ static dispatch_queue_t updateRequestQueue;
         return self;
     }
     return nil;
+}
+
+/**
+ * see ApproovSessionTaskObserver.h
+ */
++ (CompletionHandlerType)gatedCompletionHandler:(CompletionHandlerType)completionHandler {
+    if (completionHandler == nil) {
+        return nil;
+    }
+    ApproovTaskCompletionGate *gate = [[ApproovTaskCompletionGate alloc] init];
+    gate.completionHandler = completionHandler;
+    return ^(NSData *data, NSURLResponse *response, NSError *error) {
+        CompletionHandlerType pendingHandler = nil;
+        @synchronized(gate) {
+            pendingHandler = gate.completionHandler;
+            gate.completionHandler = nil;
+        }
+        if (pendingHandler != nil) {
+            pendingHandler(data, response, [ApproovPinningURLSessionDelegate pinningErrorReplacing:error]);
+        }
+    };
 }
 
 /**

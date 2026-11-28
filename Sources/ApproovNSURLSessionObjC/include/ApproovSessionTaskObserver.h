@@ -56,6 +56,16 @@ NS_ASSUME_NONNULL_BEGIN
  - (void)addWithTask:(NSURLSessionTask *)sessionTask sessionConfig:(nullable NSURLSessionConfiguration *)sessionConfig
         completionHandler:(nullable CompletionHandlerType)completionHandler;
 
+/**
+ * Wraps a completion handler so that it is called at most once, and so that a connection the pin check refused is
+ * reported as an untrusted certificate rather than a cancellation. A task that the Approov protection step fails
+ * gets its error through the wrapped handler before it is cancelled, and the later cancellation is not passed on.
+ *
+ * @param completionHandler is the completion handler of the app, or nil if there is none
+ * @return the wrapped completion handler to give to both the task and the observer, or nil if there is none
+ */
++ (nullable CompletionHandlerType)gatedCompletionHandler:(nullable CompletionHandlerType)completionHandler;
+
  /**
   * Should be called if a resume is being attempted on the session task and determines if it should be executed or not. The first time an Approov
   * protected task resume call is made the actual resume not executed, but is used as an indicator that the Approov protection should be added. The

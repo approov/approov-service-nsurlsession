@@ -41,8 +41,10 @@
 // tag for logging
 static const NSString *TAG = @"ApproovService";
 
-// the hosts warned of OS trust for the pin set in osTrustPins, guarded by verdictLock
+// the normalised hosts whose last connection the pin check refused, and the hosts warned of OS trust for
+// the pin set in osTrustPins, guarded by verdictLock
 static NSObject *verdictLock = nil;
+static NSMutableSet<NSString *> *refusedHosts = nil;
 static NSMutableSet<NSString *> *osTrustWarnings = nil;
 static NSDictionary *osTrustPins = nil;
 
@@ -67,9 +69,75 @@ static NSString *ApproovNormalisedHost(NSString *host) {
 + (void)initialize {
     if (self == [ApproovPinningURLSessionDelegate class]) {
         verdictLock = [[NSObject alloc] init];
+        refusedHosts = [[NSMutableSet alloc] init];
         osTrustWarnings = [[NSMutableSet alloc] init];
     }
 }
+
+/**
+ * Records whether the last connection the pin check decided for a host was refused, so that the
+ * cancellation of a task to that host can be reported as an untrusted certificate.
+ *
+ * @param host is the host of the connection
+ * @param refused is YES if the connection was refused
+ */
++ (void)recordVerdictForHost:(NSString *)host refused:(BOOL)refused {
+    if (host == nil) {
+        return;
+    }
+    NSString *normalised = ApproovNormalisedHost(host);
+    @synchronized(verdictLock) {
+        if (refused) {
+            [refusedHosts addObject:normalised];
+        } else {
+            [refusedHosts removeObject:normalised];
+        }
+    }
+}
+
+/**
+ * see ApproovPinningURLSessionDelegate.h
+ */
++ (NSError *)pinningErrorReplacing:(NSError *)error {
+    if ((error == nil) || ![error.domain isEqualToString:NSURLErrorDomain] || (error.code != NSURLErrorCancelled)) {
+        return error;
+    }
+    id failingURL = error.userInfo[NSURLErrorFailingURLErrorKey];
+    if (![failingURL isKindOfClass:[NSURL class]]) {
+        id failingURLString = error.userInfo[NSURLErrorFailingURLStringErrorKey];
+        failingURL = [failingURLString isKindOfClass:[NSString class]] ? [NSURL URLWithString:failingURLString] : nil;
+    }
+    NSString *host = [(NSURL *)failingURL host];
+    if (host == nil) {
+        return error;
+    }
+    BOOL refused = NO;
+    @synchronized(verdictLock) {
+        refused = [refusedHosts containsObject:ApproovNormalisedHost(host)];
+    }
+    if (!refused) {
+        return error;
+    }
+    NSMutableDictionary *userInfo = [[NSMutableDictionary alloc] init];
+    userInfo[NSLocalizedDescriptionKey] = [NSString stringWithFormat:@"Approov pinning: certificate not trusted for %@", host];
+    userInfo[NSUnderlyingErrorKey] = error;
+    userInfo[NSURLErrorFailingURLErrorKey] = failingURL;
+    userInfo[NSURLErrorFailingURLStringErrorKey] = [(NSURL *)failingURL absoluteString];
+    return [NSError errorWithDomain:NSURLErrorDomain code:NSURLErrorServerCertificateUntrusted userInfo:userInfo];
+}
+
+#ifdef APPROOV_TESTING
+/**
+ * Forgets the verdicts and warnings, for tests.
+ */
++ (void)resetForTesting {
+    @synchronized(verdictLock) {
+        [refusedHosts removeAllObjects];
+        [osTrustWarnings removeAllObjects];
+        osTrustPins = nil;
+    }
+}
+#endif
 
 /**
  * Logs once per host and pin set that a listed host with no pins and no Managed Trust Roots relies on OS
@@ -178,12 +246,15 @@ didReceiveChallenge:(NSURLAuthenticationChallenge *)challenge
         SecTrustRef serverTrust = [self shouldAcceptAuthenticationChallenge:challenge error:&error];
         if (error != nil) {
             [ApproovService logWithLevel:ApproovLogLevelError format:@"%@: pinning check error: %@", TAG, error.localizedDescription];
+            [ApproovPinningURLSessionDelegate recordVerdictForHost:challenge.protectionSpace.host refused:YES];
             completionHandler(NSURLSessionAuthChallengeCancelAuthenticationChallenge, nil);
         } else if (serverTrust == nil) {
             [ApproovService logWithLevel:ApproovLogLevelError format:@"%@: pins rejected", TAG];
+            [ApproovPinningURLSessionDelegate recordVerdictForHost:challenge.protectionSpace.host refused:YES];
             completionHandler(NSURLSessionAuthChallengeCancelAuthenticationChallenge, nil);
         } else {
             [ApproovService logWithLevel:ApproovLogLevelDebug format:@"%@: pins accepted", TAG];
+            [ApproovPinningURLSessionDelegate recordVerdictForHost:challenge.protectionSpace.host refused:NO];
             completionHandler(NSURLSessionAuthChallengePerformDefaultHandling, NULL);
         }
     } else {
@@ -210,12 +281,15 @@ didReceiveChallenge:(NSURLAuthenticationChallenge *)challenge
         SecTrustRef serverTrust = [self shouldAcceptAuthenticationChallenge:challenge error:&error];
         if (error != nil) {
             [ApproovService logWithLevel:ApproovLogLevelError format:@"%@: pinning check error: %@", TAG, error.localizedDescription];
+            [ApproovPinningURLSessionDelegate recordVerdictForHost:challenge.protectionSpace.host refused:YES];
             completionHandler(NSURLSessionAuthChallengeCancelAuthenticationChallenge, nil);
         } else if (serverTrust == nil) {
             [ApproovService logWithLevel:ApproovLogLevelError format:@"%@: pins rejected", TAG];
+            [ApproovPinningURLSessionDelegate recordVerdictForHost:challenge.protectionSpace.host refused:YES];
             completionHandler(NSURLSessionAuthChallengeCancelAuthenticationChallenge, nil);
         } else {
             [ApproovService logWithLevel:ApproovLogLevelDebug format:@"%@: pins accepted", TAG];
+            [ApproovPinningURLSessionDelegate recordVerdictForHost:challenge.protectionSpace.host refused:NO];
             completionHandler(NSURLSessionAuthChallengePerformDefaultHandling, nil);
         }
     } else if ([self.optionalURLDelegate respondsToSelector:@selector(URLSession:task:didReceiveChallenge:completionHandler:)]) {
@@ -232,8 +306,10 @@ didReceiveChallenge:(NSURLAuthenticationChallenge *)challenge
 - (void)URLSession:(NSURLSession *)session
               task:(NSURLSessionTask *)task
 didCompleteWithError:(NSError *)error {
+    // a connection the pin check refused is reported as an untrusted certificate, not a cancellation
+    NSError *delivered = [ApproovPinningURLSessionDelegate pinningErrorReplacing:error];
     if ([self.optionalURLDelegate respondsToSelector:@selector(URLSession:task:didCompleteWithError:)]) {
-        [self.optionalURLDelegate URLSession:session task:task didCompleteWithError:error];
+        [self.optionalURLDelegate URLSession:session task:task didCompleteWithError:delivered];
     }
 }
 
