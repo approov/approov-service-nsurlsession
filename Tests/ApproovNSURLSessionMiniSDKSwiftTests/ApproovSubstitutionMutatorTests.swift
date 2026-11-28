@@ -126,33 +126,31 @@ final class ApproovSubstitutionMutatorTests: XCTestCase {
                        "the refused request must come back with its placeholder untouched")
     }
 
-    // MARK: - Skip is honoured for every status, not only SUCCESS
+    // MARK: - A failed fetch writes its status whatever the mutator answers
 
-    // The interceptor used to treat a false return as a skip only when the status was SUCCESS; for any
-    // other status it fell through to the hardcoded branches and aborted anyway, so a custom mutator
-    // could not override a failing status even though the bridge protocol documents false as "skip".
-    // The observable difference is the returned request: an abort hands back the caller's original
-    // request, a skip hands back the processed one, which carries the Approov token.
-    func testMutatorCanSkipARejectedHeaderSubstitution() throws {
+    // The mutator is consulted for every substitution, a failed one included. Its answer decides only
+    // whether a secure string from SUCCESS is used: a failed fetch writes its status name in place of the
+    // placeholder, and the request proceeds with the Approov token.
+    func testMutatorIsConsultedOnARejectedHeaderSubstitution() throws {
         install(.skip)
         let updated = try updateRequest(headerValue: rejectedPlaceholder)
 
         XCTAssertTrue(calls.contains { $0 == "header:Api-Key:rejected" },
                       "the mutator must be consulted with the rejected status; calls=\(calls)")
-        XCTAssertEqual(updated?.value(forHTTPHeaderField: "Api-Key"), rejectedPlaceholder,
-                       "a skipped substitution leaves the placeholder in place")
+        XCTAssertEqual(updated?.value(forHTTPHeaderField: "Api-Key"), "REJECTED",
+                       "a failed fetch writes its status name in place of the placeholder")
         XCTAssertNotNil(updated?.value(forHTTPHeaderField: "Approov-Token"),
                         "the request must proceed with Approov processing, not be aborted")
     }
 
-    func testMutatorCanSkipARejectedQueryParamSubstitution() throws {
+    func testMutatorIsConsultedOnARejectedQueryParamSubstitution() throws {
         install(.skip)
         let updated = try updateRequest(query: "api-key=" + rejectedPlaceholder)
 
         XCTAssertTrue(calls.contains { $0 == "query:api-key:rejected" },
                       "the mutator must be consulted with the rejected status; calls=\(calls)")
-        XCTAssertEqual(updated?.url?.query, "api-key=" + rejectedPlaceholder,
-                       "a skipped substitution leaves the query placeholder in place")
+        XCTAssertEqual(updated?.url?.query, "api-key=REJECTED",
+                       "a failed fetch writes its status name in place of the query placeholder")
         XCTAssertNotNil(updated?.value(forHTTPHeaderField: "Approov-Token"),
                         "the request must proceed with Approov processing, not be aborted")
     }

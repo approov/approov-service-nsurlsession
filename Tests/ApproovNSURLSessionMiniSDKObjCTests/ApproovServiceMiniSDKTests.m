@@ -290,7 +290,7 @@
           @"\"operation\":\"fetchApproovToken\","
           @"\"response\":{"
             @"\"status\":\"SUCCESS\","
-            @"\"emptyToken\":true"
+            @"\"token\":\"\""
           @"}"
         @"}"];
 
@@ -316,7 +316,7 @@
           @"\"operation\":\"fetchApproovToken\","
           @"\"response\":{"
             @"\"status\":\"SUCCESS\","
-            @"\"emptyToken\":true"
+            @"\"token\":\"\""
           @"}"
         @"}"];
 
