@@ -147,6 +147,7 @@ NS_ASSUME_NONNULL_BEGIN
 + (void)clearMutatorBridgeOverrideForTesting;
 + (NSUInteger)sessionTaskSwizzleCountForTesting;
 + (BOOL)isSessionTaskSwizzledForTesting;
++ (void)setLogSinkForTesting:(void (^ _Nullable)(ApproovLogLevel level, NSString *line))sink;
 #endif
 @end
 

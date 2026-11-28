@@ -22,6 +22,7 @@
 #endif
 #import "ApproovService.h"
 #import "ApproovSessionTaskObserver.h"
+#import "ApproovPinningURLSessionDelegate.h"
 #import "RSSwizzle.h"
 #if __has_include(<approov_service_nsurlsession/approov_service_nsurlsession-Swift.h>)
 #import <approov_service_nsurlsession/approov_service_nsurlsession-Swift.h>
@@ -127,6 +128,9 @@ static BOOL isSessionTaskSwizzled = NO;
 #ifdef APPROOV_TESTING
 // number of times NSURLSessionTask resume has actually been swizzled
 static NSUInteger sessionTaskSwizzleCount = 0;
+
+// receives every line written by the Objective-C part of the package, with its level, for tests
+static void (^logSinkForTesting)(ApproovLogLevel, NSString *) = nil;
 #endif
 
 /**
@@ -198,6 +202,15 @@ static NSUInteger sessionTaskSwizzleCount = 0;
     va_start(args, format);
     NSString *message = [[NSString alloc] initWithFormat:format arguments:args];
     va_end(args);
+#ifdef APPROOV_TESTING
+    void (^sink)(ApproovLogLevel, NSString *) = nil;
+    @synchronized(initializerLock) {
+        sink = logSinkForTesting;
+    }
+    if (sink != nil) {
+        sink(level, message);
+    }
+#endif
     NSLog(@"%@", message);
 }
 
@@ -370,6 +383,13 @@ static NSUInteger sessionTaskSwizzleCount = 0;
     [[ApproovService mutatorBridge] resetServiceMutator];
     [[ApproovService mutatorBridge] configureMessageSigningMode:ApproovMessageSigningModeDisabled
                                               bodyDigestEnabled:YES bodyDigestRequired:NO];
+    [ApproovPinningURLSessionDelegate resetForTesting];
+}
+
++ (void)setLogSinkForTesting:(void (^)(ApproovLogLevel, NSString *))sink {
+    @synchronized(initializerLock) {
+        logSinkForTesting = [sink copy];
+    }
 }
 
 + (void)setMutatorBridgeOverrideForTesting:(id<ApproovServiceMutatorBridgeProtocol> _Nullable)bridge {
