@@ -1,214 +1,237 @@
-# Approov NSURLSession Service Layer Reference
+# Reference
 
-This document describes the public contract for the NSURLSession service layer. It is intended to mirror the common service-layer interface used by the shared testing requirements while naming the Objective-C and Swift APIs exposed by this repository.
+The public methods of `ApproovService`, and the classes you use with it. Import the package:
 
-## Lifecycle and State
-
-### `+initialize:error:`
-
-Initializes the service layer using the 2-argument form. Equivalent to `+initialize:comment:error:` with a `nil` comment.
-
-```objective-c
-NSError *error = nil;
-[ApproovService initialize:configString error:&error];
+```objectivec
+#import "ApproovNSURLSession.h"
 ```
 
-### `+initialize:comment:error:`
-
-Initializes the service layer and optionally the native Approov SDK. The call is forwarded to the SDK first, and the service layer resets its own internal state **only after the SDK reports success** — there are no service-layer same-config or reinit guards. A failed call therefore leaves the previous state completely intact: a layer that was protecting traffic keeps protecting it, and a layer in bypass mode stays in bypass mode. Only a first-ever initialization that fails leaves the layer uninitialized. The SDK itself determines whether a repeated initialization is compatible and returns `NO` with a `nil` error when it was already initialized with the same configuration. Any real failure (different-config conflict, malformed config, SDK error, or a missing runtime bridge) produces a non-nil `NSError` and returns before any service-layer state is touched, so `isInitialized` and `isApproovEnabled` keep whatever values they held before the call.
-
-```objective-c
-NSError *error = nil;
-[ApproovService initialize:configString comment:nil error:&error];
-if (error != nil) {
-    // initialization failed: the previous state is unchanged. The layer is uninitialized
-    // only if this was the first initialization attempt in the process.
-}
-```
-
-#### Bridge Lookup Failures (Hybrid Architecture)
-
-Due to the hybrid Swift/Objective-C architecture of the `approov-service-nsurlsession` service layer itself, the Objective-C core (`ApproovService`) relies on dynamic class lookup (`NSClassFromString(@"ApproovServiceMutatorBridge")`) to load request mutation and decision logic from the Swift module. This class lookup can fail at runtime in 3 concrete scenarios:
-1. **Dead Code Stripping**: The linker strips the Swift target (`ApproovNSURLSession`) or its classes because no Swift symbols are statically/directly referenced in the application source code.
-2. **Target Misconfiguration / Missing Linkage**: The main application target is not configured to link against the Swift product target `ApproovNSURLSession` or package library.
-3. **Missing `@objc` Attribute**: Swift runtime namespacing prevents `NSClassFromString` from resolving the class name if the `@objc(ApproovServiceMutatorBridge)` decorator is missing or removed from the Swift source.
-
-#### Production Fail-Safe Recommendation
-
-> [!WARNING]
-> Crashing the application due to an initialization failure would render a released production application unusable. If this is a released production application, the recommended option is to handle any initialization error by logging the error to your telemetry and safely continuing execution without Approov protection.
-> 
-> When this is the first initialization attempt in the process, initialization did not complete and both `isInitialized` and `isApproovEnabled` evaluate to `NO`. In this state, all subsequent requests made via `ApproovNSURLSession` will automatically bypass Approov protection and proceed unprotected, keeping the application functional for your users. If the layer had already been initialized (either with a valid configuration or in empty-config bypass mode), that earlier state is retained instead and request processing continues exactly as before the failed call.
-
-**`config` parameter:** Pass a non-empty Approov configuration string for full SDK protection, or `@""` for empty-config bypass mode. The parameter is `_Nonnull`; passing `nil` is a compile-time error.
-
-**`comment` parameter:** Forwarded to the native SDK as-is. `nil` and `@""` are semantically distinct at the native SDK level and must not be substituted for each other. Pass `nil` for a standard initialization. Use a `reinit...` comment for supported runtime re-initialization flows.
-
-Passing an empty config string enters empty-config bypass mode. In this mode `isInitialized` returns true, `isApproovEnabled` returns false, and the service layer behaves as a normal NSURLSession wrapper without token injection, trace headers, message signing, secure string substitution, secure string fetches, custom JWT fetches, dynamic pinning, or other native Approov SDK calls. All public methods that would otherwise call the platform SDK are guarded in this disabled mode.
-
-An empty-config bootstrap may later be upgraded by calling `initialize` again with a valid non-empty config string. If that non-empty initialization fails, bypass mode remains intact: `isInitialized` stays true, `isApproovEnabled` stays false, and requests continue to be forwarded unprotected. The upgrade can be retried later with a valid configuration.
-
-### Re-initialization advisory
-
-Once the service layer is initialized with a valid configuration, re-initializing with the same configuration is unnecessary. The native SDK is a process singleton and its state does not change on repeated same-config calls. Calling `initialize:` while requests are in flight resets the service layer's substitution headers, exclusion URLs, and task observer, which may cause concurrent requests to lose header substitutions or to proceed without an Approov token. The one intended upgrade path is from empty-config bypass mode to a valid configuration — for example, when a configuration string becomes available after app launch. This transition is safe because no tasks are tracked and no swizzle is in place during bypass mode.
-
-### `+isInitialized`
-
-Returns whether the service layer has completed initialization. This returns true for both active Approov protection and empty-config bypass mode.
-
-### `+isApproovEnabled`
-
-Returns whether the native Approov SDK is active and Approov protection is enabled. This returns false before initialization and in empty-config bypass mode.
-
-## Token and Header Configuration
-
-### `+setApproovTokenHeader:` and `+getApproovTokenHeader`
-
-Sets and gets the header used for Approov tokens. The default is `Approov-Token`.
-
-### `+setApproovTokenPrefix:` and `+getApproovTokenPrefix`
-
-Sets and gets the optional prefix placed before the Approov token value. For example, setting `Bearer ` makes the emitted header value `Bearer <token>`.
-
-### `+setApproovTraceIDHeader:` and `+getApproovTraceIDHeader`
-
-Sets and gets the trace ID header used when the SDK returns a trace ID. Pass an empty value to disable trace header emission.
-
-### `+setBindingHeader:` and `+getBindingHeader`
-
-Configures automatic token binding. For protected requests, the service layer reads the named header from the request or from the session configuration's additional headers and forwards that header value to the SDK with `setDataHashInToken`. The request header itself is not modified. If the header is present but empty, the empty value is forwarded. If the header is absent, no data hash is set for that request.
-
-### `+setDataHashInToken:`
-
-Manually sets token binding data for the next token fetch. Use this when automatic request-header binding is not suitable. Manual binding and automatic binding must not be mixed for the same request path: choose either `setBindingHeader` or explicit `setDataHashInToken` and keep the backend validation model consistent.
-
-### `+setUseApproovStatusIfNoToken:`
-
-When enabled, a request that is allowed to proceed without a real Approov token, or a token fetch that returns an empty token, can carry the token fetch status string in the configured token header. This is useful for diagnostics and backend replay evidence. A custom mutator can still block the request before this fallback header is emitted.
-
-## Request Exclusion and Substitution
-
-### `+addExclusionURLRegex:` and `+removeExclusionURLRegex:`
-
-Adds or removes a regular expression used to skip Approov request mutation. A matching URL is forwarded without token headers, trace headers, message signing, or secure string substitution. Exclusion only controls request mutation; a protected host can still exercise the TLS pinning path.
-
-### `+addSubstitutionHeader:requiredPrefix:` and `+removeSubstitutionHeader:`
-
-Registers or removes a header for secure string substitution. The header value is used as the secure string key, optionally after the required prefix. If a secure string resolves to an empty value, the original placeholder remains in place.
-
-### `+addSubstitutionQueryParam:` and `+removeSubstitutionQueryParam:`
-
-Registers or removes a query parameter key for secure string substitution. Substitution removal is immediate and affects subsequent requests.
-
-## Attestation and Token Fetch APIs
-
-### `+precheck:`
-
-Performs a development-time verification check by fetching the `UNKNOWN_KEY` secure string and treating the expected unknown-key response as success. Use `precheck()` during development or diagnostics, not as a runtime health check on every app launch.
-
-### `+fetchToken:error:`
-
-Fetches an Approov token for a URL when automatic interception is not suitable. Returned tokens must never be cached; fetch a fresh token for each protected operation that needs one.
-
-### `+getDeviceID`
-
-Returns the Approov device ID for the current app installation when Approov is enabled. In empty-config bypass mode this returns without calling the native SDK.
-
-### `+getLastARC`
-
-Returns the last Attestation Response Code from the SDK when Approov is enabled. Prefer server-side ARC delivery where possible, and treat this value as diagnostic evidence rather than a primary authorization signal.
-
-### `+setDevKey:`
-
-Sets a development key for simulator or development testing. Development keys must not be used in production builds.
-
-### `+setInstallAttrsInToken:`
-
-Sets install attributes to be included in subsequent token fetches when supported by the SDK.
-
-## Secure Strings and Custom JWT
-
-### `+fetchSecureString:newDef:error:`
-
-Fetches, defines, or deletes a secure string. Pass `nil` for `newDef` to fetch, a value to define, or an empty string to delete according to the native SDK contract. Returned secure strings must not be cached longer than necessary.
-
-### `+fetchCustomJWT:error:`
-
-Fetches a custom JWT for the supplied JSON payload string. The caller is responsible for supplying valid JSON and handling SDK errors such as rejection, network failure, disabled service, or malformed payload.
-
-## Message Signing
-
-### `+setMessageSigningMode:` and `+getMessageSigningMode`
-
-Configures automatic message signing for protected requests. Supported modes are:
-
-- `ApproovMessageSigningModeDisabled`
-- `ApproovMessageSigningModeInstall`
-- `ApproovMessageSigningModeAccount`
-
-Message signing is applied after token injection and secure string substitution, **only when the token fetch returns a `Success` status**. A non-success fetch (such as a network failure that the mutator allows through) does not produce signing because the required token artifacts — the public key embedded in the Approov token for install signing, or the `mksid` for account signing — are only available on a successful fetch. Without those artifacts the backend has no key material to verify any signature. If the SDK cannot provide an install or account signature, the request proceeds unsigned and the backend decides whether to accept it. Signing failures are **fail-open** as of 3.5.5: a signature base that cannot be built, an install or account signature the SDK cannot supply or that cannot be base64-decoded, an ES256 ASN.1/DER signature that cannot be decoded, and a signature header that cannot be serialized all log at error level and the request proceeds **unsigned**, with any signing headers already on the request removed. Two cases still fail closed and propagate as request failures: a **required** body digest that cannot be generated or serialized, and an **unsupported or missing signature algorithm**. A non-required body digest that cannot be generated or serialized fails open. The backend remains the enforcement point for message signatures.
-
-### `+setMessageSigningBodyDigestEnabled:` and `+getMessageSigningBodyDigestEnabled`
-
-Controls whether repeatable request bodies may receive a `Content-Digest` header for message signing. Body digest generation is enabled by default.
-
-### `+setMessageSigningBodyDigestRequired:` and `+getMessageSigningBodyDigestRequired`
-
-Controls strict body digest enforcement. When required, signed requests that do not expose a repeatable body fail closed for signing rather than silently signing without a digest. Streaming or one-shot bodies cannot be pre-digested without buffering and should be treated carefully.
-
-### `+getAccountMessageSignature:`
-
-Returns a signature using the account message-signing key.
-
-### `+getInstallMessageSignature:`
-
-Returns a signature using the install message-signing key.
-
-### `+getMessageSignature:`
-
-Deprecated compatibility alias for account message signing. New code should call `getAccountMessageSignature:` or `getInstallMessageSignature:` explicitly.
-
-## Service Mutator and Decision Override
-
-The Swift `ApproovServiceMutator` protocol provides the mutator API for this service layer. Swift callers install a custom mutator through:
+In Swift, import both modules. The Swift module adds the forms of `setServiceMutator` and `getServerAdjustedCurrentTimeMS` that take Swift types:
 
 ```swift
-ApproovServiceMutatorBridge.shared.serviceMutator = MyApproovServiceMutator()
+import ApproovNSURLSession
+import ApproovNSURLSessionObjC
 ```
 
-Use `ApproovServiceMutatorBridge.shared.resetServiceMutator()` to restore the default mutator. The default mutator is fail-closed except for successful token fetches and documented allowed no-service fallback paths. Custom mutators can override token-fetch decisions, modify the final URLRequest after Approov processing, observe request mutation metadata, and decide whether pinning should process a request through `handlePinningShouldProcessRequest`.
+A direct method that fails sets its `NSError` out-parameter. The error has the domain `approov`, code 499, and a `type` in its `userInfo`:
 
-Objective-C integrations normally use the default bridge behavior. Advanced Objective-C projects that need a custom mutator should provide the Swift bridge in their app target and expose the required configuration to Objective-C.
+- `network`: a temporary networking issue. Offer a retry.
+- `rejection`: attestation was rejected. `userInfo` holds `rejectionARC` and `rejectionReasons` when they are enabled.
+- `general`: not retryable in normal flows.
 
-## Pinning and NSURLSession
+What a request fails with is in [errors your app can see](ADVANCED.md#errors-your-app-can-see).
 
-Use `ApproovNSURLSession` to create sessions that apply Approov request mutation and dynamic pinning.
+## initialize:error:
 
-```objective-c
-NSURLSession *session = [ApproovNSURLSession sessionWithConfiguration:
-    [NSURLSessionConfiguration defaultSessionConfiguration]];
+Initializes the package with your Approov account ID, from your onboarding email or `approov sdk -getConfigString`. Call it once, when your app starts. Each call that is not ignored resets the configuration to its defaults. This includes the header names, the status flag, the service mutator, message signing, substitutions, exclusions and the binding header. The logging level is kept.
+
+```objectivec
+NSError *error = nil;
+[ApproovService initialize:@"<your-approov-account-id>" error:&error];
 ```
 
-Dynamic pins are fetched and applied by the native SDK. Valid pins allow the TLS handshake to continue. Invalid pins abort the connection. Pinning-only protection applies TLS pin validation without adding an Approov token, trace ID, or message signature. Excluded protected URLs skip request mutation only; they still use the pinned session delegate unless a custom pinning mutator elects to skip pinning for that request.
+It sets `error` (type `general`) in these cases:
 
-When SDK configuration changes include new pins, the service layer must use the updated pin set on subsequent handshakes. Integration tests should prove valid pins, invalid pins, accept-any pins, pinning-only policy, excluded protected URLs that still pin, and dynamic pin update behavior against real TLS endpoints.
+* the account ID is not valid
+* the account ID is different from the one Approov already uses in this app
+* the Swift part of the package (`ApproovServiceMutatorBridge`) is not in the app
 
-## Obsolete, Deprecated, and Unsupported APIs
+ The configuration then does not change. `""` starts the package in bypass mode, without Approov protection. A later call with your account ID turns protection on. Once protection is on, a call with `""` is ignored.
 
-### `+prefetch`
+`initialize:comment:error:` also passes a comment to Approov for [initialization options](https://docs.approov.io/direct-sdk-integration/initialization-options/#sdk-initialization-options).
 
-Obsolete. The native SDK manages prefetching automatically after initialization. This method remains for source compatibility.
+## isApproovServiceEnabled
 
-### `+setProceedOnNetworkFailure:`
+Returns whether the package is initialized, bypass mode included. `isInitialized` is the same, under its 3.5.x name.
 
-Deprecated. This method is now a no-op and logs a deprecation warning. It has no effect on request behavior. Use the Swift `ApproovServiceMutator` decision override API for status-specific allow/block behavior. Network failures are fail-closed by default and can be overridden only through a custom mutator.
+## isApproovProtectionEnabled
 
-### Legacy mutator aliases
+Returns whether Approov protection is on: `NO` in bypass mode or before initialization. `isApproovEnabled` is the same, under its 3.5.x name.
 
-Legacy names such as `setApproovInterceptorExtensions` or `setServiceMutator` from other service layers map conceptually to the Swift `ApproovServiceMutatorBridge.shared.serviceMutator` property in this repository.
+## setTokenHeader:prefix:
 
-### Logging
+Sets the header the Approov token is added on, and an optional prefix such as `@"Bearer "`. A `nil` prefix means none. The default is `Approov-Token` with no prefix. `getTokenHeader` and `getTokenPrefix` return them.
 
-The service layer exposes `+setLoggingLevel:` and `+getLoggingLevel` to control service-layer diagnostics independently from SDK/account diagnostics. Supported levels are `ApproovLogLevelOff`, `ApproovLogLevelError`, `ApproovLogLevelWarning`, `ApproovLogLevelInfo`, and `ApproovLogLevelDebug`.
+```objectivec
+[ApproovService setTokenHeader:@"Authorization" prefix:@"Bearer "];
+```
 
-The default is `ApproovLogLevelInfo`, which keeps request outcome diagnostics visible while suppressing debug-level configuration chatter. Set `ApproovLogLevelError` or `ApproovLogLevelOff` in production when routine token, substitution, and pinning diagnostics should be suppressed. Set `ApproovLogLevelDebug` only for development or integration evidence because it includes configuration changes and detailed pin matching events.
+## setTraceIDHeader:
+
+Sets the header that carries the optional Approov TraceID, a debug value. `nil` turns it off. The default is `Approov-TraceID`. `getTraceIDHeader` returns it, or `@""` if it is off.
+
+```objectivec
+[ApproovService setTraceIDHeader:nil];
+```
+
+## setUseApproovStatusIfNoToken:
+
+When on, a request that proceeds without a token carries the token fetch status name, such as `NO_NETWORK`, in the token header. Under `CLOSE_FAILURE` it also lets network failures proceed. Off by default. `getUseApproovStatusIfNoToken` returns it. See [sending the status in the token header](ADVANCED.md#sending-the-status-in-the-token-header).
+
+```objectivec
+[ApproovService setUseApproovStatusIfNoToken:YES];
+```
+
+## Deprecated header names
+
+The 3.5.x names still work and set the same values: `setApproovTokenHeader:`, `getApproovTokenHeader`, `setApproovTokenPrefix:`, `getApproovTokenPrefix`, `setApproovTraceIDHeader:` and `getApproovTraceIDHeader`.
+
+## setLoggingLevel:
+
+Sets the package's logging level: `ApproovLogLevelOff`, `ApproovLogLevelError`, `ApproovLogLevelWarning`, `ApproovLogLevelInfo` (the default) or `ApproovLogLevelDebug`. Every line the package writes follows it. The loggable token is written at debug level only. `getLoggingLevel` returns it.
+
+```objectivec
+[ApproovService setLoggingLevel:ApproovLogLevelDebug];
+```
+
+## setServiceMutator:
+
+Installs a service mutator, which makes the request decisions. `ApproovCloseFailureMutator.shared` is the default and keeps the 3.5.x decisions. `ApproovAlwaysProceedMutator.shared` never fails a request because of its token fetch. A signer from `ApproovDefaultMessageSigning` adds message signing. `nil` reinstates the default. An object that is not an `ApproovServiceMutator` is logged as an error and changes nothing. `getServiceMutator` returns the mutator in force. See [service mutators](ADVANCED.md#service-mutators).
+
+```objectivec
+[ApproovService setServiceMutator:ApproovAlwaysProceedMutator.shared];
+```
+
+```swift
+ApproovService.setServiceMutator(.ALWAYS_PROCEED)
+```
+
+## setDevKey:
+
+Sets a [development key](https://approov.io/docs/latest/approov-usage-documentation/#using-a-development-key), so that a development build passes attestation.
+
+## setBindingHeader:
+
+Binds the Approov token to the value of a header your requests carry, such as `Authorization`. Only a hash of the value is sent to Approov. Do not mix it with `setDataHashInToken:`. `getBindingHeader` returns it.
+
+```objectivec
+[ApproovService setBindingHeader:@"Authorization"];
+```
+
+## setDataHashInToken:
+
+Binds later tokens to the given data directly, instead of a header value. Only a hash of the data is sent to Approov.
+
+## setInstallAttributes:error:
+
+Sets an [install attributes token](https://approov.io/docs/latest/approov-usage-documentation/#application-installation-attributes), a signed JWT that is associated with this installation on later token fetches. It returns `NO` and sets `error` (`setInstallAttributes: SDK not initialized`) before initialization and in bypass mode. `setInstallAttrsInToken:` is deprecated.
+
+## addSubstitutionHeader:requiredPrefix:
+
+Names a header whose value, after the required prefix, is a [secure string](ADVANCED.md#secure-strings) key. The package replaces it with the secure string, or with the fetch status name if there is none. A value that is not a secure string key (`UNKNOWN_KEY`) is left as written. `removeSubstitutionHeader:` removes it, and `getSubstitutionHeaders` returns the headers mapped to their prefixes.
+
+```objectivec
+[ApproovService addSubstitutionHeader:@"Api-Key" requiredPrefix:nil];
+[ApproovService addSubstitutionHeader:@"Authorization" requiredPrefix:@"Bearer "];
+```
+
+## addSubstitutionQueryParam:
+
+Names a query parameter whose value is a secure string key. Every occurrence is substituted. `removeSubstitutionQueryParam:` removes it, and `getSubstitutionQueryParams` returns them.
+
+```objectivec
+[ApproovService addSubstitutionQueryParam:@"api_key"];
+```
+
+## addExclusionURLRegex:
+
+Sends requests whose URL matches the pattern without any Approov processing. Their connections are still checked. A pattern that does not compile is logged as an error and not added. `removeExclusionURLRegex:` removes it.
+
+```objectivec
+[ApproovService addExclusionURLRegex:@"^https://example\\.com/unprotected/.*$"];
+```
+
+## precheck:
+
+Checks whether the app passes attestation, for use in development. It needs secure strings to be enabled for the account. It sets `error` for a rejection, a network problem or another failure.
+
+## getDeviceID
+
+Returns the Approov device ID of this installation, or `nil` before initialization and in bypass mode. It is different for each app on a device, and may change when the app is reinstalled.
+
+## fetchToken:error:
+
+Fetches an Approov token for a URL, for a request the package cannot process. Never cache the token.
+
+```objectivec
+NSString *token = [ApproovService fetchToken:@"https://example.com/api" error:&error];
+```
+
+## getServerAdjustedCurrentTimeMS:
+
+Returns the current time adjusted to the Approov servers' clock, in milliseconds since the epoch. If the Approov SDK does not provide it, it returns the device clock. Message signatures take their `created` and `expires` times from it. It returns 0 and sets `error` before initialization and in bypass mode. In Swift it is `try ApproovService.getServerAdjustedCurrentTimeMS()`.
+
+## getAccountMessageSignature: and getInstallMessageSignature:
+
+Sign a message with the account key, or with the install key, which is unique to the installation. They return `nil` if the key is not available. `getMessageSignature:` is deprecated and returns the account signature.
+
+## fetchSecureString:newDef:error:
+
+Fetches the secure string for a key. A non-`nil` `newDef` defines a value for this installation, and `@""` removes it. Never cache the value. It returns `nil` for a key that does not exist.
+
+```objectivec
+NSString *value = [ApproovService fetchSecureString:@"api_key" newDef:nil error:&error];
+```
+
+## fetchCustomJWT:error:
+
+Fetches a custom JWT with the given JSON payload.
+
+## getLastARC
+
+Returns the [Attestation Response Code](https://approov.io/docs/latest/approov-usage-documentation/#attestation-response-code) of the most recent fetch the package made. This is a token, secure string or custom JWT fetch, for a request or a direct method. It makes no fetch of its own. It returns `@""` before the first fetch, if the fetch carried no ARC, or if ARC is not enabled.
+
+## updateRequestWithApproov:sessionConfig:error:
+
+Applies Approov protection to an `NSURLRequest` and returns the protected copy. If the request must not be sent, it sets `error` and returns the original request. The `HTTPAdditionalHeaders` of an optional session configuration are read for binding and substitution, and not added to the request. It may wait for a token fetch, so do not call it on the main thread. It does not check the connection.
+
+## Message signing settings
+
+`setMessageSigningMode:` turns message signing on for the signer of the package: `ApproovMessageSigningModeDisabled` (the default), `ApproovMessageSigningModeInstall`, `ApproovMessageSigningModeAccount` or `ApproovMessageSigningModeInstallAndAccount`. `setMessageSigningBodyDigestEnabled:` (default `YES`) adds a `Content-Digest` of the body, and `setMessageSigningBodyDigestRequired:` (default `NO`) fails a request whose digest cannot be generated. Each has a getter. See [message signing](ADVANCED.md#message-signing).
+
+```objectivec
+[ApproovService setMessageSigningMode:ApproovMessageSigningModeInstallAndAccount];
+```
+
+# ApproovNSURLSession
+
+An `NSURLSession` that applies Approov protection to the tasks it creates. It has the class methods and task methods of `NSURLSession`. The package protects a task when your app first calls `resume` on it.
+
+# Extension classes
+
+These classes are in the Swift module `ApproovNSURLSession`. Objective-C code can use the members shown with an Objective-C form.
+
+## ApproovServiceMutator
+
+The Swift protocol of a service mutator. Every hook has a default, the `CLOSE_FAILURE` decision, so a mutator implements only the hooks it needs. A custom mutator is written in Swift. The standard mutators are `ApproovCloseFailureMutator.shared` (Swift `.CLOSE_FAILURE`, also `.DEFAULT`) and `ApproovAlwaysProceedMutator.shared` (Swift `.ALWAYS_PROCEED`). `ApproovServiceMutatorDefault` is deprecated. The hooks are listed in [service mutators](ADVANCED.md#service-mutators).
+
+## ApproovRequestMutations
+
+What the package changed on a request, passed to `handleInterceptorProcessedRequest`: `getTokenHeaderKey()`, `getTraceIDHeaderKey()`, `getSubstitutionHeaderKeys()`, `getSubstitutionQueryParamKeys()` and `getOriginalURL()`. A header or query parameter is listed only when it received a secure string.
+
+## ApproovDefaultMessageSigning
+
+The message signing mutator. `setDefaultFactory(_:)` sets the factory for every protected host, and `putHostFactory(hostName:factory:)` one for a single host. `generateDefaultSignatureParametersFactory()` returns the default factory. See [message signing](ADVANCED.md#message-signing).
+
+| Member | Does |
+|---|---|
+| `combined()`, Objective-C `[ApproovDefaultMessageSigning combined]` | returns a new signer that adds both the install and the account signature. It makes the default decisions. Install it with `setServiceMutator` |
+| `combined(decisions:)`, Objective-C `[ApproovDefaultMessageSigning combinedWithDecisions:]` | as `combined()`, but it makes the decisions of `decisions`, for example `.ALWAYS_PROCEED` |
+
+## SignatureParametersFactory
+
+Builds the signature parameters for each request:
+
+| Method | Does |
+|---|---|
+| `setUseInstallMessageSigning()` | the install signature only (the default) |
+| `setUseAccountMessageSigning()` | the account signature only |
+| `setUseInstallAndAccountMessageSigning()` | both signatures |
+| `setBodyDigestConfig(_:required:)` | the body digest algorithm, `DIGEST_SHA256` or `DIGEST_SHA512`, and whether it is required |
+| `setAddCreated(_:)`, `setExpiresLifetime(_:)` | the `created` and `expires` parameters |
+| `setAddApproovTokenHeader(_:)`, `setAddApproovTraceIDHeader(_:)` | whether the token and trace headers are covered |
+| `addOptionalHeaders(_:)` | headers covered when present |
+
+## ApproovServiceMutatorBridge
+
+The Swift part of the package that `ApproovService` finds at runtime. Your app does not call it. `ApproovServiceMutatorBridge.shared.serviceMutator` is the same as `getServiceMutator` and `setServiceMutator`.
