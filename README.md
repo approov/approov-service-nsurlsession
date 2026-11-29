@@ -107,7 +107,7 @@ The package adds the protection when your app first calls `resume` on the task. 
 
 * [What happens by default](ADVANCED.md#what-happens-by-default) when the package cannot fetch a token. By default, a request fails if the device has a network problem.
 * [Service mutators](ADVANCED.md#service-mutators), which change those decisions, for example `[ApproovService setServiceMutator:ApproovAlwaysProceedMutator.shared]`
-* [Message signing](ADVANCED.md#message-signing), which you turn on with one call
+* [Message signing](ADVANCED.md#message-signing), which you turn on with one call. Your backend can check the install signature only if the Approov token carries the install public key. Turn that on for your account with `approov policy -setInstallPubKey on` (see [installation message signing](https://docs.approov.io/operations/message-signing/installation/)).
 * [Header names](ADVANCED.md#header-names), [secure strings](ADVANCED.md#secure-strings), [token binding](ADVANCED.md#token-binding), [excluding URLs](ADVANCED.md#excluding-urls) and [redirects](ADVANCED.md#redirects)
 * [Diagnostics](ADVANCED.md#diagnostics)
 
