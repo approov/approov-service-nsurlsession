@@ -46,12 +46,13 @@ dependencies: [
 
 ### CocoaPods
 
-CocoaPods is end of life. Use Swift Package Manager for a new integration. For an existing one, add the pod to your `Podfile` and run `pod install`:
+CocoaPods is end of life. Use Swift Package Manager for a new integration. For an existing one, add both pods to your `Podfile` and run `pod install`. The Approov SDK pod comes from GitHub, not from the CocoaPods trunk:
 
 ```ruby
 platform :ios, '12.0'
 use_frameworks!
 pod 'approov-service-nsurlsession', '3.7.0'
+pod 'approov-ios-sdk', :git => 'https://github.com/approov/approov-ios-sdk.git', :tag => '3.7.0'
 ```
 
 The package supports iOS 12 or later and watchOS 9 or later. It needs no `Info.plist` keys and no App Transport Security exceptions. Do not add `NSPinnedDomains`: the package applies the pins from your Approov account.
