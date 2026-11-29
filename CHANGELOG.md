@@ -6,7 +6,7 @@ Entries marked **Breaking** need a source change.
 
 ### Changed
 - Uses Approov iOS SDK 3.7.0, which requires iOS 12.0 or later. The minimum iOS version is now 12.0.
-- **Breaking:** With CocoaPods, add the Approov SDK pod from GitHub to your `Podfile`, as the [README](README.md#cocoapods) shows. The CocoaPods trunk does not have SDK 3.7.0.
+- **Breaking:** With CocoaPods, add this pod and the Approov SDK pod from GitHub to your `Podfile`, as the [README](README.md#cocoapods) shows. The CocoaPods trunk does not have version 3.7.0 of either pod.
 - **Breaking:** A mutator hook that throws an error that is not in `NSURLErrorDomain` fails the request with an `NSURLErrorDomain` error (`NSURLErrorUnknown`) that names the hook. Your error is its underlying error. An `NSURLErrorDomain` error you throw reaches your app unchanged. The standard decisions still give the `approov` error.
 - A failed secure string fetch no longer fails the request. The status name replaces the placeholder, such as `Api-Key: REJECTED`, so a backend that checks the value must expect it. A value that is not a secure string key (`UNKNOWN_KEY`) is left as your app wrote it, as in 3.5.x.
 - A failed token fetch only affects requests to your Approov API domains, the hosts in your pin set. Requests to other hosts are sent unchanged.

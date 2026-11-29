@@ -46,12 +46,12 @@ dependencies: [
 
 ### CocoaPods
 
-CocoaPods is end of life. Use Swift Package Manager for a new integration. For an existing one, add both pods to your `Podfile` and run `pod install`. The Approov SDK pod comes from GitHub, not from the CocoaPods trunk:
+CocoaPods is end of life. Use Swift Package Manager for a new integration. For an existing one, add both pods to your `Podfile` and run `pod install`. The pods come from GitHub, not from the CocoaPods trunk:
 
 ```ruby
 platform :ios, '12.0'
 use_frameworks!
-pod 'approov-service-nsurlsession', '3.7.0'
+pod 'approov-service-nsurlsession', :git => 'https://github.com/approov/approov-service-nsurlsession.git', :tag => '3.7.0'
 pod 'approov-ios-sdk', :git => 'https://github.com/approov/approov-ios-sdk.git', :tag => '3.7.0'
 ```
 

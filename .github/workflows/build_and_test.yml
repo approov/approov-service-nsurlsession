@@ -267,7 +267,7 @@ jobs:
           check "podspec s.version"          "s.version      = \"$VERSION\""            approov-service-nsurlsession.podspec
           check "Package.swift releaseTAG"   "releaseTAG = \"$VERSION\""                 Package.swift
           check "telemetry user property"    "approov-service-nsurlsession/$VERSION"     Sources/ApproovNSURLSessionObjC/ApproovService.m
-          check "README CocoaPods snippet"   "approov-service-nsurlsession', '$VERSION'" README.md
+          check "README CocoaPods snippet"   "approov-service-nsurlsession.git', :tag => '$VERSION'" README.md
           check "README SwiftPM snippet"     "approov-service-nsurlsession.git\", from: \"$VERSION\"" README.md
 
           if [ "$fail" -ne 0 ]; then
@@ -358,4 +358,3 @@ jobs:
           git tag -a "$VERSION" -m "Release $VERSION" "$GITHUB_SHA"
           git push origin "refs/tags/$VERSION"
           echo "Tagged $VERSION at $GITHUB_SHA"
-          echo "CocoaPods is end of life and published manually: pod trunk push approov-service-nsurlsession.podspec from the tag."
