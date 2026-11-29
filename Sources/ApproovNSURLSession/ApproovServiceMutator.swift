@@ -295,7 +295,8 @@ public final class ApproovAlwaysProceedMutator: NSObject, ApproovServiceMutator 
             // no Approov headers for a host not added to Approov or a secrets-only API
             return false
         default:
-            // SUCCESS adds the token, while any failure proceeds with the trace ID and any status
+            // SUCCESS adds the token, while any failure proceeds with the trace ID and any status. A
+            // BAD_URL request, which is not https, goes out as the app wrote it
             return true
         }
     }

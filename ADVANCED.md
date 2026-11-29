@@ -37,6 +37,7 @@ The package processes a task when your app first calls `resume` on it. It does n
 | `UNPROTECTED_URL` | proceeds with the secure strings only | same |
 | `NO_APPROOV_SERVICE` | proceeds with the trace header and no token, or the status | same |
 | `NO_NETWORK`, `POOR_NETWORK`, `MITM_DETECTED` | fails with an error of type `network`, which the user can retry. With `setUseApproovStatusIfNoToken:YES` it proceeds with the status instead | proceeds with no token, or the status |
+| `BAD_URL`, for a URL that is not https | fails with an error of type `general` | proceeds as your app wrote it, with no token, status, trace header, secure strings or signatures |
 | any other status, such as `REJECTED` | fails with an error of type `general` | proceeds with no token, or the status |
 
 A failure status for a host not added to Approov, or before the app has its first Approov configuration, sends the request unchanged. No standard mutator fails it. A request that goes ahead after a failed token fetch has no secure strings.

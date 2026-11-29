@@ -230,6 +230,66 @@ final class RequestPath370Tests: XCTestCase {
         XCTAssertTrue(log.lines(at: .warning).contains { $0.contains("Api-Key") }, "no warning: \(log.all())")
     }
 
+    // MARK: cleartext
+
+    // sets the next token fetch to BAD_URL, the status the SDK gives for a URL that is not https, with a trace ID
+    private func nextBadURLFetch() {
+        MiniSDKAttesterProxyController.setNextAttestationDirectiveJSON(
+            "{\"operation\": \"fetchApproovToken\", \"response\": {\"status\": \"BAD_URL\", \"token\": \"\", \"traceID\": \"bad-url-trace\"}}")
+    }
+
+    func testABadURLRequestThatProceedsGoesOutAsTheAppWroteIt() throws {
+        defer { ApproovService.setMessageSigningMode(.disabled) }
+        ApproovService.addSubstitutionHeader("Api-Key", requiredPrefix: nil)
+        let cleartext = base.replacingOccurrences(of: "https://", with: "http://") + "/a"
+        var original = try request(cleartext, header: "Api-Key", value: "api-key")
+        original.httpMethod = "POST"
+        original.httpBody = Data("{\"a\":1}".utf8)
+        let signingSetups: [(String, () -> Void)] = [
+            ("no signing", {
+                ApproovService.setMessageSigningMode(.disabled)
+                ApproovService.setServiceMutator(.ALWAYS_PROCEED)
+            }),
+            ("signing mode", {
+                ApproovService.setMessageSigningMode(.installAndAccount)
+                ApproovService.setServiceMutator(.ALWAYS_PROCEED)
+            }),
+            ("combined signer", {
+                ApproovService.setMessageSigningMode(.disabled)
+                ApproovService.setServiceMutator(ApproovDefaultMessageSigning.combined(decisions: .ALWAYS_PROCEED))
+            }),
+        ]
+        for (name, install) in signingSetups {
+            install()
+            for sendsStatus in [false, true] {
+                let label = "\(name), status in the token header: \(sendsStatus)"
+                ApproovService.setUseApproovStatusIfNoToken(sendsStatus)
+                nextBadURLFetch()
+                MiniSDKAttesterProxyController.clearCallLog()
+                let outcome = protect(original)
+                XCTAssertNil(outcome.error, label)
+                let sent = try XCTUnwrap(outcome.request, label)
+                XCTAssertEqual(sent.url, original.url, label)
+                XCTAssertEqual(sent.httpMethod, original.httpMethod, label)
+                XCTAssertEqual(sent.httpBody, original.httpBody, label)
+                XCTAssertEqual(sent.allHTTPHeaderFields ?? [:], original.allHTTPHeaderFields ?? [:], label)
+                XCTAssertNil(ApproovRequestPath.protectionRecord(of: sent), label)
+                XCTAssertEqual(secureStringFetches(), [], label)
+            }
+        }
+    }
+
+    func testCloseFailureStillFailsABadURLRequest() throws {
+        let cleartext = base.replacingOccurrences(of: "https://", with: "http://") + "/a"
+        for sendsStatus in [false, true] {
+            ApproovService.setUseApproovStatusIfNoToken(sendsStatus)
+            nextBadURLFetch()
+            let outcome = protect(try request(cleartext))
+            XCTAssertEqual(outcome.error?.domain, "approov", "status in the token header: \(sendsStatus)")
+            XCTAssertEqual(outcome.error?.userInfo["type"] as? String, "general", "status in the token header: \(sendsStatus)")
+        }
+    }
+
     func testAFailedFetchWritesItsStatusAfterThePrefix() throws {
         ApproovService.addSubstitutionHeader("Authorization", requiredPrefix: "Bearer ")
         final class Recorder: ApproovServiceMutator {

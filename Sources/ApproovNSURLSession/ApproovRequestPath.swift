@@ -315,8 +315,8 @@ enum ApproovRequestPath {
 
     /**
      * Adds Approov protection to a request, with the decisions of the given mutator. The request comes
-     * back unchanged if the mutator excludes it, or if it goes to a host where a failure leaves it
-     * untouched.
+     * back unchanged if the mutator excludes it, if it goes to a host where a failure leaves it untouched,
+     * or if it is not https or its token fetch gives BAD_URL.
      *
      * @param request is the request to protect
      * @param sessionConfig gives any session headers, used to find the binding and substitution headers
@@ -388,6 +388,11 @@ enum ApproovRequestPath {
         }
         if !isProtectedChannel {
             warnOfPlaceholdersLeft(in: request, url: url, headers: allHeaders, isHTTPS: isHTTPS, status: status)
+        }
+        if !isHTTPS || status == .badURL {
+            // a request that is not https goes out as the app wrote it: no token, trace header, secure
+            // string or signature is sent in cleartext
+            return request
         }
         if !shouldAddToken && !isProtectedChannel {
             // nothing to add: a host not added to Approov, or a request the mutator sends without headers

@@ -12,6 +12,7 @@ Entries marked **Breaking** need a source change.
 - A failed token fetch only affects requests to your Approov API domains, the hosts in your pin set. Requests to other hosts are sent unchanged.
 - `NO_APPROOV_SERVICE` sends the request with the trace header. The token header is left out, as in 3.5.x, unless `setUseApproovStatusIfNoToken:` is on.
 - With `setUseApproovStatusIfNoToken:YES` the token header holds the status name, such as `NO_NETWORK`, and network failures proceed instead of failing.
+- A request that is not https goes out as your app wrote it. If the token fetch gives `BAD_URL` and the service mutator lets the request continue, the package adds no token, status, trace header, secure string or signature.
 - APIs added with `approov api -add <domain> -noApproovToken` receive their secure strings.
 - The service mutator is asked about every request: `handleInterceptorShouldProcessRequest` decides the exclusions, and `handleInterceptorProcessedRequest` is called when message signing is off too.
 - The loggable token is logged at debug level only, and request logs show the host, not the URL.
