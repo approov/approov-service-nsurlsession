@@ -129,6 +129,22 @@ static NSString *const Redirect370AccountConfig = @"#test-account#mAxOF0ekJUOC36
     XCTAssertFalse([log containsObject:@"fetchSecureStringAndWait:secret-value"], @"the secret was looked up as a key");
 }
 
+- (void)testARedirectKeepsTheQueryOfItsLocation {
+    [ApproovService fetchSecureString:@"location-key" newDef:@"location-secret" error:nil];
+    [ApproovService addSubstitutionQueryParam:@"k"];
+    [MiniSDKAttesterProxyController clearCallLog];
+    NSString *target = [self.base stringByAppendingString:@"/after-redirect?k=location-key"];
+
+    NSDictionary *echo = [self send:[self redirectTo:target status:302 method:@"GET"]];
+    NSDictionary *headers = echo[@"headers"];
+
+    XCTAssertEqualObjects(echo[@"url"], target, @"the query of the Location was rewritten");
+    XCTAssertFalse([[MiniSDKAttesterProxyController callLog] containsObject:@"fetchSecureStringAndWait:location-key"],
+                   @"a query value of the Location was looked up as a secure string");
+    XCTAssertNotNil(headers[@"approov-token"]);
+    XCTAssertEqualObjects(headers[@"api-key"], @"secret-value", @"the app's own header placeholder was not substituted");
+}
+
 - (void)testABodyRedirectedWith307Or308KeepsItsContentDigest {
     NSData *body = [@"{\"amount\":42,\"to\":\"account-1\"}" dataUsingEncoding:NSUTF8StringEncoding];
     for (NSNumber *status in @[@307, @308]) {

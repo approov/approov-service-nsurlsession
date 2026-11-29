@@ -148,12 +148,37 @@ import ApproovNSURLSessionObjC
      * @throws Error if the request must not be sent
      */
     @objc public func protectRequest(_ request: URLRequest, sessionConfig: URLSessionConfiguration?) throws -> URLRequest {
+        return try protect(request, sessionConfig: sessionConfig, substitutesQuery: true)
+    }
+
+    /**
+     * Adds Approov protection to the follow-up of a redirect, for the redirect callback. The server chose
+     * the query of the follow-up, so its values are not substituted, unless the follow-up URL is the URL
+     * of the app's own request.
+     *
+     * @param request is the follow-up request, without what the package added to the attempt that was redirected
+     * @param original is the request the task started with
+     * @param sessionConfig gives any session headers
+     * @return the protected follow-up
+     * @throws Error if the follow-up must not be sent
+     */
+    @objc public func protectRedirect(_ request: URLRequest, original: URLRequest?,
+                                      sessionConfig: URLSessionConfiguration?) throws -> URLRequest {
+        let appURL = original.flatMap { ApproovRequestPath.stripProtection($0).url }
+        let substitutesQuery = appURL != nil && request.url?.absoluteString == appURL?.absoluteString
+        return try protect(request, sessionConfig: sessionConfig, substitutesQuery: substitutesQuery)
+    }
+
+    // adds Approov protection to a request with the current service mutator
+    private func protect(_ request: URLRequest, sessionConfig: URLSessionConfiguration?,
+                         substitutesQuery: Bool) throws -> URLRequest {
         lock.lock()
         let mutator = _serviceMutator
         let signer: ApproovServiceMutator? = (mutator is ApproovDefaultMessageSigning) ? nil : modeSigner
         lock.unlock()
         return try ApproovRequestPath.protect(request, sessionConfig: sessionConfig, mutator: mutator,
-                                              signer: signer, recordARC: { self.recordLastARC($0) })
+                                              signer: signer, substitutesQuery: substitutesQuery,
+                                              recordARC: { self.recordLastARC($0) })
     }
 
     /**

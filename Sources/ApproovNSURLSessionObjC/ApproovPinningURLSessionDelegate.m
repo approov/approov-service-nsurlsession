@@ -327,8 +327,9 @@ willPerformHTTPRedirection:(NSHTTPURLResponse *)response
         newRequest:(NSURLRequest *)request
  completionHandler:(void (^)(NSURLRequest *))completionHandler {
     // what the package added to the attempt that was redirected is stripped before anyone sees the follow-up,
-    // which is then protected as a new request for its target. An attempt the package did not protect is
-    // followed as it is. An upload task sends its own body, so its follow-up keeps the request as it is.
+    // which is then protected as a new request for its target. The server chose the query of the follow-up,
+    // so its values are not substituted. An attempt the package did not protect is followed as it is. An
+    // upload task sends its own body, so its follow-up keeps the request as it is.
     NSURLRequest *followUp = request;
     BOOL wasProtected = NO;
     id<ApproovServiceMutatorBridgeProtocol> bridge = [ApproovService mutatorBridge];
@@ -348,9 +349,10 @@ willPerformHTTPRedirection:(NSHTTPURLResponse *)response
         // the token fetch may take a while, so it is not made on the delegate queue
         dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
             NSError *error = nil;
-            NSURLRequest *protectedRequest = [ApproovService updateRequestWithApproov:next
-                                                                        sessionConfig:session.configuration
-                                                                                error:&error];
+            NSURLRequest *protectedRequest = [ApproovService updateRedirectWithApproov:next
+                                                                              original:task.originalRequest
+                                                                         sessionConfig:session.configuration
+                                                                                 error:&error];
             if (error != nil) {
                 // the redirect fails the request, which reports the error rather than its cancellation or
                 // the redirect response

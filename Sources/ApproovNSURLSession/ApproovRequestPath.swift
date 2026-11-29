@@ -322,13 +322,14 @@ enum ApproovRequestPath {
      * @param sessionConfig gives any session headers, used to find the binding and substitution headers
      * @param mutator is the service mutator that makes the decisions
      * @param signer is the signer of the message signing mode, or nil if the mode does not sign
+     * @param substitutesQuery is false if the query parameters must not be substituted
      * @param recordARC records the ARC of each fetch
      * @return the protected request
      * @throws Error if the request must not be sent
      */
     static func protect(_ request: URLRequest, sessionConfig: URLSessionConfiguration?,
                         mutator: ApproovServiceMutator, signer: ApproovServiceMutator?,
-                        recordARC: (String) -> Void) throws -> URLRequest {
+                        substitutesQuery: Bool = true, recordARC: (String) -> Void) throws -> URLRequest {
         // a request the package already protected, sent again, is first put back as the app wrote it, so
         // that a substituted secret is never looked up as a key and nothing is added twice
         let request = stripProtection(request)
@@ -429,7 +430,9 @@ enum ApproovRequestPath {
         // name, or as the app wrote it when the value cannot be carried or the mutator declined it
         if isProtectedChannel {
             try substituteHeaders(&updated, headers: allHeaders, mutator: mutator, changes: changes, recordARC: recordARC)
-            try substituteQueryParams(&updated, mutator: mutator, changes: changes, recordARC: recordARC)
+            if substitutesQuery {
+                try substituteQueryParams(&updated, mutator: mutator, changes: changes, recordARC: recordARC)
+            }
         }
 
         // the processed request callback, then the signer of the message signing mode

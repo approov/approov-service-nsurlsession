@@ -55,6 +55,10 @@ typedef NS_ENUM(NSInteger, ApproovLogLevel) {
 - (NSURLRequest * _Nullable)protectRequest:(NSURLRequest * _Nonnull)request
                              sessionConfig:(NSURLSessionConfiguration * _Nullable)sessionConfig
                                      error:(NSError * _Nullable * _Nullable)error NS_SWIFT_NAME(protectRequest(_:sessionConfig:));
+- (NSURLRequest * _Nullable)protectRedirect:(NSURLRequest * _Nonnull)request
+                                     original:(NSURLRequest * _Nullable)original
+                                sessionConfig:(NSURLSessionConfiguration * _Nullable)sessionConfig
+                                        error:(NSError * _Nullable * _Nullable)error NS_SWIFT_NAME(protectRedirect(_:original:sessionConfig:));
 - (BOOL)shouldProcessPinningRequest:(NSURLRequest * _Nonnull)request;
 - (NSURLRequest * _Nullable)redirectFollowUp:(NSURLRequest * _Nonnull)request
                                     previous:(NSURLRequest * _Nullable)previous
@@ -140,6 +144,8 @@ NS_ASSUME_NONNULL_BEGIN
 + (void)interceptSessionTask:(NSURLSessionTask *)task sessionConfig:(nullable NSURLSessionConfiguration *)sessionConfig
         completionHandler:(nullable CompletionHandlerType)completionHandler;
 + (nullable NSURLRequest *)updateRequestWithApproov:(NSURLRequest *)request
+        sessionConfig:(nullable NSURLSessionConfiguration *)sessionConfig error:(NSError * _Nullable * _Nullable)error;
++ (nullable NSURLRequest *)updateRedirectWithApproov:(NSURLRequest *)request original:(nullable NSURLRequest *)original
         sessionConfig:(nullable NSURLSessionConfiguration *)sessionConfig error:(NSError * _Nullable * _Nullable)error;
 + (BOOL)sharedUseApproovStatusIfNoToken;
 + (NSMutableSet<NSString *> *)sharedExclusionURLRegexs;

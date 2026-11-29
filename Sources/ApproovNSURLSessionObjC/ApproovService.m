@@ -1248,6 +1248,41 @@ static void (^logSinkForTesting)(ApproovLogLevel, NSString *) = nil;
  */
 + (NSURLRequest *)updateRequestWithApproov:(NSURLRequest *)request
             sessionConfig:(NSURLSessionConfiguration *)sessionConfig error:(NSError **)error {
+    return [ApproovService updateRequest:request error:error
+        protect:^NSURLRequest *(id<ApproovServiceMutatorBridgeProtocol> bridge, NSError **protectError) {
+            return [bridge protectRequest:request sessionConfig:sessionConfig error:protectError];
+        }];
+}
+
+/**
+ * Adds Approov to the follow-up of a redirect, as updateRequestWithApproov does for a request. The query
+ * parameters of the follow-up are not substituted, unless its URL is the URL of the app's own request.
+ *
+ * @param request is the follow-up request, without what the package added to the attempt that was redirected
+ * @param original is the request the task started with
+ * @param sessionConfig is provided to allow reading of headers defined on the session
+ * @param error is the error that is set if there is a problem
+ * @return the updated request, or the original request if there was an error
+ */
++ (NSURLRequest *)updateRedirectWithApproov:(NSURLRequest *)request original:(NSURLRequest *)original
+            sessionConfig:(NSURLSessionConfiguration *)sessionConfig error:(NSError **)error {
+    return [ApproovService updateRequest:request error:error
+        protect:^NSURLRequest *(id<ApproovServiceMutatorBridgeProtocol> bridge, NSError **protectError) {
+            return [bridge protectRedirect:request original:original sessionConfig:sessionConfig error:protectError];
+        }];
+}
+
+/**
+ * Adds Approov to a request with the given protection step of the Swift bridge, unless the request goes
+ * to localhost or Approov is not enabled.
+ *
+ * @param request is the request being updated
+ * @param error is the error that is set if there is a problem
+ * @param protect calls the Swift bridge to protect the request
+ * @return the updated request, or the original request if there was an error
+ */
++ (NSURLRequest *)updateRequest:(NSURLRequest *)request error:(NSError **)error
+        protect:(NSURLRequest * (^)(id<ApproovServiceMutatorBridgeProtocol> bridge, NSError **protectError))protect {
     // get the URL host domain
     NSString *host = request.URL.host;
     if (host == nil) {
@@ -1279,7 +1314,7 @@ static void (^logSinkForTesting)(ApproovLogLevel, NSString *) = nil;
         return request;
     }
     NSError *updateError = nil;
-    NSURLRequest *updatedRequest = [bridge protectRequest:request sessionConfig:sessionConfig error:&updateError];
+    NSURLRequest *updatedRequest = protect(bridge, &updateError);
     if (updatedRequest == nil) {
         ApproovLogError(@"%@: request to %@ not sent: %@", TAG, host, updateError.localizedDescription);
         if (error != nil) {

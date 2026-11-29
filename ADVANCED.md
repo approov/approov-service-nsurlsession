@@ -165,7 +165,7 @@ The package answers server trust challenges. Every other challenge, such as a cl
 
 ## Redirects
 
-A redirect is protected again for its target. The package removes what it added to the previous request: the token, trace and signature headers, and the secure strings. So none of them reaches another host. Then it processes the follow-up as a new request, with a token fetch for the target URL. On a 307 or 308 redirect the follow-up keeps its body and has its `Content-Digest` again.
+A redirect is protected again for its target. The package removes what it added to the previous request: the token, trace and signature headers, and the secure strings. So none of them reaches another host. Then it processes the follow-up as a new request, with a token fetch for the target URL. The server chose the follow-up URL. So the package does not substitute its query parameters, unless that URL is the same as the URL of your request. On a 307 or 308 redirect the follow-up keeps its body and has its `Content-Digest` again.
 
 The package follows a redirect unchanged when it did not change the first request. So a host not added to Approov that redirects into one of your API domains sends the follow-up without protection. Add every domain your app calls.
 
