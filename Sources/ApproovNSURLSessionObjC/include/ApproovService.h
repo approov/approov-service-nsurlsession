@@ -52,13 +52,19 @@ typedef NS_ENUM(NSInteger, ApproovLogLevel) {
 - (void)recordLastARC:(NSString * _Nullable)arc;
 - (NSString * _Nonnull)getLastARC;
 - (int64_t)serverAdjustedCurrentTimeMS;
+- (id _Nonnull)currentDecisions;
 - (NSURLRequest * _Nullable)protectRequest:(NSURLRequest * _Nonnull)request
                              sessionConfig:(NSURLSessionConfiguration * _Nullable)sessionConfig
                                      error:(NSError * _Nullable * _Nullable)error NS_SWIFT_NAME(protectRequest(_:sessionConfig:));
+- (NSURLRequest * _Nullable)protectRequest:(NSURLRequest * _Nonnull)request
+                             sessionConfig:(NSURLSessionConfiguration * _Nullable)sessionConfig
+                                 decisions:(id _Nullable)decisions
+                                     error:(NSError * _Nullable * _Nullable)error NS_SWIFT_NAME(protectRequest(_:sessionConfig:decisions:));
 - (NSURLRequest * _Nullable)protectRedirect:(NSURLRequest * _Nonnull)request
                                      original:(NSURLRequest * _Nullable)original
                                 sessionConfig:(NSURLSessionConfiguration * _Nullable)sessionConfig
-                                        error:(NSError * _Nullable * _Nullable)error NS_SWIFT_NAME(protectRedirect(_:original:sessionConfig:));
+                                    decisions:(id _Nullable)decisions
+                                        error:(NSError * _Nullable * _Nullable)error NS_SWIFT_NAME(protectRedirect(_:original:sessionConfig:decisions:));
 - (BOOL)shouldProcessPinningRequest:(NSURLRequest * _Nonnull)request;
 - (NSURLRequest * _Nullable)redirectFollowUp:(NSURLRequest * _Nonnull)request
                                     previous:(NSURLRequest * _Nullable)previous
@@ -145,8 +151,12 @@ NS_ASSUME_NONNULL_BEGIN
         completionHandler:(nullable CompletionHandlerType)completionHandler;
 + (nullable NSURLRequest *)updateRequestWithApproov:(NSURLRequest *)request
         sessionConfig:(nullable NSURLSessionConfiguration *)sessionConfig error:(NSError * _Nullable * _Nullable)error;
++ (nullable NSURLRequest *)updateRequestWithApproov:(NSURLRequest *)request
+        sessionConfig:(nullable NSURLSessionConfiguration *)sessionConfig decisions:(nullable id)decisions
+        error:(NSError * _Nullable * _Nullable)error;
 + (nullable NSURLRequest *)updateRedirectWithApproov:(NSURLRequest *)request original:(nullable NSURLRequest *)original
-        sessionConfig:(nullable NSURLSessionConfiguration *)sessionConfig error:(NSError * _Nullable * _Nullable)error;
+        sessionConfig:(nullable NSURLSessionConfiguration *)sessionConfig decisions:(nullable id)decisions
+        error:(NSError * _Nullable * _Nullable)error;
 + (BOOL)sharedUseApproovStatusIfNoToken;
 + (NSMutableSet<NSString *> *)sharedExclusionURLRegexs;
 + (id<ApproovServiceMutatorBridgeProtocol> _Nullable)mutatorBridge;

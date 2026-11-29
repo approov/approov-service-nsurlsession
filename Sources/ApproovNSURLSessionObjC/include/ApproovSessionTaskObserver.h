@@ -92,6 +92,14 @@ NS_ASSUME_NONNULL_BEGIN
  * @param error is the error the task fails with
  */
 + (void)failRunningTask:(NSURLSessionTask *)sessionTask error:(NSError *)error;
+/**
+ * Gets the decisions of the service mutator and message signing mode that a task started with, which decide each
+ * of its redirects.
+ *
+ * @param sessionTask is the task
+ * @return the decisions, or nil if the package did not protect the task when it started
+ */
++ (nullable id)decisionsForTask:(NSURLSessionTask *)sessionTask;
 
  /**
   * Should be called if a resume is being attempted on the session task and determines if it should be executed or not. The first time an Approov

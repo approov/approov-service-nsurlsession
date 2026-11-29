@@ -1248,9 +1248,23 @@ static void (^logSinkForTesting)(ApproovLogLevel, NSString *) = nil;
  */
 + (NSURLRequest *)updateRequestWithApproov:(NSURLRequest *)request
             sessionConfig:(NSURLSessionConfiguration *)sessionConfig error:(NSError **)error {
+    return [ApproovService updateRequestWithApproov:request sessionConfig:sessionConfig decisions:nil error:error];
+}
+
+/**
+ * Adds Approov to the request of a task, as updateRequestWithApproov does, with the decisions the task keeps.
+ *
+ * @param request is the request being updated
+ * @param sessionConfig is provided to allow reading of headers defined on the session
+ * @param decisions is the currentDecisions of the bridge that the task keeps, or nil for the current decisions
+ * @param error is the error that is set if there is a problem
+ * @return the updated request, or the original request if there was an error
+ */
++ (NSURLRequest *)updateRequestWithApproov:(NSURLRequest *)request
+            sessionConfig:(NSURLSessionConfiguration *)sessionConfig decisions:(id)decisions error:(NSError **)error {
     return [ApproovService updateRequest:request error:error
         protect:^NSURLRequest *(id<ApproovServiceMutatorBridgeProtocol> bridge, NSError **protectError) {
-            return [bridge protectRequest:request sessionConfig:sessionConfig error:protectError];
+            return [bridge protectRequest:request sessionConfig:sessionConfig decisions:decisions error:protectError];
         }];
 }
 
@@ -1261,14 +1275,16 @@ static void (^logSinkForTesting)(ApproovLogLevel, NSString *) = nil;
  * @param request is the follow-up request, without what the package added to the attempt that was redirected
  * @param original is the request the task started with
  * @param sessionConfig is provided to allow reading of headers defined on the session
+ * @param decisions is the currentDecisions of the bridge that the task keeps, or nil for the current decisions
  * @param error is the error that is set if there is a problem
  * @return the updated request, or the original request if there was an error
  */
 + (NSURLRequest *)updateRedirectWithApproov:(NSURLRequest *)request original:(NSURLRequest *)original
-            sessionConfig:(NSURLSessionConfiguration *)sessionConfig error:(NSError **)error {
+            sessionConfig:(NSURLSessionConfiguration *)sessionConfig decisions:(id)decisions error:(NSError **)error {
     return [ApproovService updateRequest:request error:error
         protect:^NSURLRequest *(id<ApproovServiceMutatorBridgeProtocol> bridge, NSError **protectError) {
-            return [bridge protectRedirect:request original:original sessionConfig:sessionConfig error:protectError];
+            return [bridge protectRedirect:request original:original sessionConfig:sessionConfig decisions:decisions
+                                     error:protectError];
         }];
 }
 

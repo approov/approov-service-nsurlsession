@@ -4,6 +4,18 @@ import Foundation
 import ApproovNSURLSessionObjC
 #endif
 
+// ApproovRequestDecisions holds the service mutator and the signer of the message signing mode that decide a
+// request, kept with a task so that every redirect of the task is decided as the task was
+final class ApproovRequestDecisions: NSObject {
+    let mutator: ApproovServiceMutator
+    let signer: ApproovServiceMutator?
+
+    init(mutator: ApproovServiceMutator, signer: ApproovServiceMutator?) {
+        self.mutator = mutator
+        self.signer = signer
+    }
+}
+
 // ApproovServiceMutatorBridge gives the Objective-C part of the package the parts written in Swift: the
 // service mutator, the request path and message signing
 @objc(ApproovServiceMutatorBridge) public class ApproovServiceMutatorBridge: NSObject, ApproovServiceMutatorBridgeProtocol {
@@ -138,6 +150,24 @@ import ApproovNSURLSessionObjC
         return ApproovServiceMutatorBridge.serverAdjustedTimeMS()
     }
 
+    // the decisions of the current service mutator and message signing mode
+    private func decisionsNow() -> ApproovRequestDecisions {
+        lock.lock()
+        defer { lock.unlock() }
+        let signer: ApproovServiceMutator? = (_serviceMutator is ApproovDefaultMessageSigning) ? nil : modeSigner
+        return ApproovRequestDecisions(mutator: _serviceMutator, signer: signer)
+    }
+
+    /**
+     * Gets the decisions of the current service mutator and message signing mode, which a task keeps when
+     * it starts so that its redirects are decided as the task was.
+     *
+     * @return the decisions, an ApproovRequestDecisions
+     */
+    @objc public func currentDecisions() -> Any {
+        return decisionsNow()
+    }
+
     /**
      * Adds Approov protection to a request for ApproovService.updateRequestWithApproov, with the current
      * service mutator.
@@ -148,7 +178,21 @@ import ApproovNSURLSessionObjC
      * @throws Error if the request must not be sent
      */
     @objc public func protectRequest(_ request: URLRequest, sessionConfig: URLSessionConfiguration?) throws -> URLRequest {
-        return try protect(request, sessionConfig: sessionConfig, substitutesQuery: true)
+        return try protect(request, sessionConfig: sessionConfig, decisions: nil, substitutesQuery: true)
+    }
+
+    /**
+     * Adds Approov protection to the request of a task, with the decisions the task keeps.
+     *
+     * @param request is the request to protect
+     * @param sessionConfig gives any session headers
+     * @param decisions is the result of currentDecisions, or nil for the current decisions
+     * @return the protected request
+     * @throws Error if the request must not be sent
+     */
+    @objc public func protectRequest(_ request: URLRequest, sessionConfig: URLSessionConfiguration?,
+                                     decisions: Any?) throws -> URLRequest {
+        return try protect(request, sessionConfig: sessionConfig, decisions: decisions, substitutesQuery: true)
     }
 
     /**
@@ -159,25 +203,23 @@ import ApproovNSURLSessionObjC
      * @param request is the follow-up request, without what the package added to the attempt that was redirected
      * @param original is the request the task started with
      * @param sessionConfig gives any session headers
+     * @param decisions is the result of currentDecisions the task keeps, or nil for the current decisions
      * @return the protected follow-up
      * @throws Error if the follow-up must not be sent
      */
     @objc public func protectRedirect(_ request: URLRequest, original: URLRequest?,
-                                      sessionConfig: URLSessionConfiguration?) throws -> URLRequest {
+                                      sessionConfig: URLSessionConfiguration?, decisions: Any?) throws -> URLRequest {
         let appURL = original.flatMap { ApproovRequestPath.stripProtection($0).url }
         let substitutesQuery = appURL != nil && request.url?.absoluteString == appURL?.absoluteString
-        return try protect(request, sessionConfig: sessionConfig, substitutesQuery: substitutesQuery)
+        return try protect(request, sessionConfig: sessionConfig, decisions: decisions, substitutesQuery: substitutesQuery)
     }
 
-    // adds Approov protection to a request with the current service mutator
-    private func protect(_ request: URLRequest, sessionConfig: URLSessionConfiguration?,
+    // adds Approov protection to a request with the given decisions, or the current ones
+    private func protect(_ request: URLRequest, sessionConfig: URLSessionConfiguration?, decisions: Any?,
                          substitutesQuery: Bool) throws -> URLRequest {
-        lock.lock()
-        let mutator = _serviceMutator
-        let signer: ApproovServiceMutator? = (mutator is ApproovDefaultMessageSigning) ? nil : modeSigner
-        lock.unlock()
-        return try ApproovRequestPath.protect(request, sessionConfig: sessionConfig, mutator: mutator,
-                                              signer: signer, substitutesQuery: substitutesQuery,
+        let decided = (decisions as? ApproovRequestDecisions) ?? decisionsNow()
+        return try ApproovRequestPath.protect(request, sessionConfig: sessionConfig, mutator: decided.mutator,
+                                              signer: decided.signer, substitutesQuery: substitutesQuery,
                                               recordARC: { self.recordLastARC($0) })
     }
 

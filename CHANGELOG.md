@@ -22,6 +22,7 @@ Entries marked **Breaking** need a source change.
 - Pins are matched to a host regardless of case or a trailing dot. A domain with no pins and no Managed Trust Roots connects on OS trust with a warning. Pins that cannot be read refuse the connection.
 - Each redirect is protected afresh for its target: the package removes what it added and fetches a token for the target URL. See [redirects](ADVANCED.md#redirects).
 - On a redirect, the package does not substitute the query parameters of the follow-up URL, because the server chose that URL. The exception is a follow-up URL that is the same as the URL of your request. Header substitution on a redirect does not change.
+- Each redirect of a task uses the service mutator and the message signing mode that the task started with. If you set a different mutator while the task runs, the change applies to the next task.
 - **Breaking:** While Approov is enabled, a task whose own `task.delegate` implements `URLSession:didReceiveChallenge:completionHandler:` or the redirect callback fails before it connects. Give that delegate to the session instead.
 - WebSockets are not supported. The package checks a WebSocket connection, but adds no token to it. See [WebSockets](ADVANCED.md#websockets).
 

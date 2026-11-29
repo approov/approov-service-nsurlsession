@@ -328,7 +328,8 @@ willPerformHTTPRedirection:(NSHTTPURLResponse *)response
  completionHandler:(void (^)(NSURLRequest *))completionHandler {
     // what the package added to the attempt that was redirected is stripped before anyone sees the follow-up,
     // which is then protected as a new request for its target. The server chose the query of the follow-up,
-    // so its values are not substituted. An attempt the package did not protect is followed as it is. An
+    // so its values are not substituted. The follow-up is decided by the service mutator and message signing
+    // mode the task started with. An attempt the package did not protect is followed as it is. An
     // upload task sends its own body, so its follow-up keeps the request as it is.
     NSURLRequest *followUp = request;
     BOOL wasProtected = NO;
@@ -352,6 +353,7 @@ willPerformHTTPRedirection:(NSHTTPURLResponse *)response
             NSURLRequest *protectedRequest = [ApproovService updateRedirectWithApproov:next
                                                                               original:task.originalRequest
                                                                          sessionConfig:session.configuration
+                                                                             decisions:[ApproovSessionTaskObserver decisionsForTask:task]
                                                                                  error:&error];
             if (error != nil) {
                 // the redirect fails the request, which reports the error rather than its cancellation or

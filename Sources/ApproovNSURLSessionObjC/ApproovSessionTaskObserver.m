@@ -59,6 +59,8 @@ static const NSString *TAG = @"ApproovService";
 // keys for the associated objects holding the registration of a task and the error the task was failed with
 static char registrationKey;
 static char failureKey;
+// the key of the decisions of the service mutator and message signing mode that a task started with
+static char decisionsKey;
 // the completion gate of a task, kept on the gated handler and then on the task so that a redirect the
 // package refuses can report its error to the completion handler
 static char gateKey;
@@ -197,6 +199,18 @@ static dispatch_queue_t updateRequestQueue;
         completionHandler(nil, nil, error);
     }
     [sessionTask cancel];
+}
+
+/**
+ * see ApproovSessionTaskObserver.h
+ */
++ (id)decisionsForTask:(NSURLSessionTask *)sessionTask {
+    if (sessionTask == nil) {
+        return nil;
+    }
+    @synchronized(registrationLock) {
+        return objc_getAssociatedObject(sessionTask, &decisionsKey);
+    }
 }
 
 /**
@@ -359,6 +373,12 @@ static dispatch_queue_t updateRequestQueue;
         return YES;
     }
 
+    // the service mutator and message signing mode in force now decide this task and each of its redirects
+    id decisions = [[ApproovService mutatorBridge] currentDecisions];
+    @synchronized(registrationLock) {
+        objc_setAssociatedObject(sessionTask, &decisionsKey, decisions, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+
     // we have a session task that requires Approov protection but adding Approov protection may require network
     // access and we cannot execute it in the context of the caller of this function because that is the main
     // Javascript thread which we cannot block, so we perform this on an asynchronous background thread
@@ -370,7 +390,8 @@ static dispatch_queue_t updateRequestQueue;
         if (currentRequest == nil) {
             error = [ApproovService createErrorWithType:@"general" message:@"the session task has no request to protect"];
         } else {
-            newRequest = [ApproovService updateRequestWithApproov:currentRequest sessionConfig:sessionConfig error:&error];
+            newRequest = [ApproovService updateRequestWithApproov:currentRequest sessionConfig:sessionConfig
+                                                        decisions:decisions error:&error];
         }
         if ([sessionTask state] != NSURLSessionTaskStateSuspended) {
             ApproovLogWarning(@"%@: session task %@ in unexpected state after request update", TAG, taskID);

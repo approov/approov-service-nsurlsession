@@ -24,6 +24,23 @@
 // the account configuration every test initializes with
 static NSString *const Redirect370AccountConfig = @"#test-account#mAxOF0ekJUOC36J5XWmVmVipOcUoEdMjhPSp2FVtyTo=";
 
+// Redirect370MutatorChangingDelegate puts back the default service mutator and turns message signing off
+// when its task is redirected, before the follow-up is protected
+@interface Redirect370MutatorChangingDelegate : NSObject <NSURLSessionTaskDelegate>
+@end
+
+@implementation Redirect370MutatorChangingDelegate
+
+- (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task
+willPerformHTTPRedirection:(NSHTTPURLResponse *)response newRequest:(NSURLRequest *)request
+ completionHandler:(void (^)(NSURLRequest *))completionHandler {
+    [ApproovService setServiceMutator:nil];
+    [ApproovService setMessageSigningMode:ApproovMessageSigningModeDisabled];
+    completionHandler(request);
+}
+
+@end
+
 // Redirects and re-sent requests. On every redirect the package strips what it added, then protects the
 // follow-up as a new request for its target. A request the package already protected, sent again, is
 // stripped the same way before it is protected afresh.
@@ -68,7 +85,13 @@ static NSString *const Redirect370AccountConfig = @"#test-account#mAxOF0ekJUOC36
 
 // sends a request through an ApproovNSURLSession and returns the echo of the last hop
 - (NSDictionary *)send:(NSURLRequest *)request {
-    NSURLSession *session = [ApproovNSURLSession sessionWithConfiguration:NSURLSessionConfiguration.ephemeralSessionConfiguration];
+    return [self send:request delegate:nil];
+}
+
+// sends a request through an ApproovNSURLSession with a session delegate and returns the echo of the last hop
+- (NSDictionary *)send:(NSURLRequest *)request delegate:(id<NSURLSessionDelegate>)delegate {
+    NSURLSession *session = [ApproovNSURLSession sessionWithConfiguration:NSURLSessionConfiguration.ephemeralSessionConfiguration
+                                                                 delegate:delegate delegateQueue:nil];
     XCTestExpectation *done = [self expectationWithDescription:@"request"];
     __block NSData *body = nil;
     __block NSError *failure = nil;
@@ -143,6 +166,21 @@ static NSString *const Redirect370AccountConfig = @"#test-account#mAxOF0ekJUOC36
                    @"a query value of the Location was looked up as a secure string");
     XCTAssertNotNil(headers[@"approov-token"]);
     XCTAssertEqualObjects(headers[@"api-key"], @"secret-value", @"the app's own header placeholder was not substituted");
+}
+
+- (void)testARedirectUsesTheMutatorItsTaskStartedWith {
+    id combined = [NSClassFromString(@"ApproovDefaultMessageSigning") valueForKey:@"combined"];
+    XCTAssertNotNil(combined);
+    [ApproovService setServiceMutator:combined];
+
+    NSDictionary *echo = [self send:[self redirectTo:[self.base stringByAppendingString:@"/after-redirect"] status:302 method:@"GET"]
+                           delegate:[[Redirect370MutatorChangingDelegate alloc] init]];
+    NSDictionary *headers = echo[@"headers"];
+
+    XCTAssertNotNil(headers[@"approov-token"]);
+    NSString *input = headers[@"signature-input"];
+    XCTAssertTrue([input containsString:@"install="], @"the follow-up has no install signature: %@", input);
+    XCTAssertTrue([input containsString:@"account="], @"the follow-up was not signed by the mutator its task started with: %@", input);
 }
 
 - (void)testABodyRedirectedWith307Or308KeepsItsContentDigest {
