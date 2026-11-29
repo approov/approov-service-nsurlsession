@@ -55,10 +55,11 @@ final class ApproovSubstitutionMutatorTests: XCTestCase {
     override func setUp() {
         super.setUp()
         calls = []
-        // Mirrors reinitializeServiceWithTargetHostAndScenarioBody in the ObjC suite: the scenario has
+        // Mirrors startServiceWithTargetHostAndScenarioBody in the ObjC suite: the scenario has
         // to declare the target host as a protected domain, or the fetch returns UNPROTECTED_URL and no
         // substitution is attempted at all.
         MiniSDKAttesterProxyController.reset()
+        MiniSDKAttesterProxyController.resetSdkForTesting()
         let host = URL(string: targetURLString())?.host ?? ""
         XCTAssertFalse(host.isEmpty, "TESTING_REPLY_URL must carry a host")
         let caseName = "swift-mutator-" + UUID().uuidString.lowercased()
@@ -70,7 +71,7 @@ final class ApproovSubstitutionMutatorTests: XCTestCase {
         ApproovService.setLoggingLevel(.off)
 
         var initError: NSError?
-        ApproovService.initialize(sharedTestConfig, comment: "reinit-swift-mutator", error: &initError)
+        ApproovService.initialize(sharedTestConfig, comment: nil, error: &initError)
         XCTAssertNil(initError, "unexpected initialization error")
         ApproovService.addSubstitutionHeader("Api-Key", requiredPrefix: "")
         ApproovService.addSubstitutionQueryParam("api-key")
