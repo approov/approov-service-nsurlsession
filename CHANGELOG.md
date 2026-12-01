@@ -1,5 +1,62 @@
 # Changelog
 
+## [3.7.0] - 2026-11-28
+
+Entries marked **Breaking** need a source change.
+
+### Changed
+- Uses Approov iOS SDK 3.7.0, which requires iOS 12.0 or later. The minimum iOS version is now 12.0.
+- **Breaking:** With CocoaPods, add this pod and the Approov SDK pod from GitHub to your `Podfile`, as the [README](README.md#cocoapods) shows. The CocoaPods trunk does not have version 3.7.0 of either pod.
+- **Breaking:** A mutator hook that throws an error that is not in `NSURLErrorDomain` fails the request with an `NSURLErrorDomain` error (`NSURLErrorUnknown`) that names the hook. Your error is its underlying error. An `NSURLErrorDomain` error you throw reaches your app unchanged. The standard decisions still give the `approov` error.
+- A failed secure string fetch no longer fails the request. The status name replaces the placeholder, such as `Api-Key: REJECTED`, so a backend that checks the value must expect it. A value that is not a secure string key (`UNKNOWN_KEY`) is left as your app wrote it, as in 3.5.x.
+- A failed token fetch only affects requests to your Approov API domains, the hosts in your pin set. Requests to other hosts are sent unchanged.
+- A request that goes ahead after a failed token fetch, such as on `NO_APPROOV_SERVICE`, carries the token header with an empty token after any prefix, and the trace header. If message signing is on, the request is signed. In 3.5.x the token header was left out. approov-service-urlsession does the same.
+- With `setUseApproovStatusIfNoToken:YES` the token header holds the status name, such as `NO_NETWORK`, and network failures proceed instead of failing.
+- A request that is not https goes out as your app wrote it. If the token fetch gives `BAD_URL` and the service mutator lets the request continue, the package adds no token, status, trace header, secure string or signature.
+- APIs added with `approov api -add <domain> -noApproovToken` receive their secure strings.
+- The service mutator is asked about every request: `handleInterceptorShouldProcessRequest` decides the exclusions, and `handleInterceptorProcessedRequest` is called when message signing is off too.
+- The loggable token is logged at debug level only, and request logs show the host, not the URL.
+- **Breaking:** A required body digest that cannot be generated, or an unsupported signature algorithm, fails the request with an `NSURLErrorDomain` error instead of an `approov` error.
+- A missing install or account signature is logged as a warning once per process, and a request sent unsigned as an error once per process. Later occurrences are logged at debug level. If one signature cannot be produced, the request is sent with the other.
+- Message signatures take their `created` and `expires` times from the Approov servers' clock.
+- `ApproovDefaultMessageSigning` is a subclass of `NSObject`, so that Objective-C can use it.
+- A connection that fails the certificate check fails with `NSURLErrorServerCertificateUntrusted` instead of `NSURLErrorCancelled`.
+- Pins are matched to a host regardless of case or a trailing dot. A domain with no pins and no Managed Trust Roots connects on OS trust with a warning. Pins that cannot be read refuse the connection.
+- Each redirect is protected afresh for its target: the package removes what it added and fetches a token for the target URL. See [redirects](ADVANCED.md#redirects).
+- On a redirect, the package does not substitute the query parameters of the follow-up URL, because the server chose that URL. The exception is a follow-up URL that is the same as the URL of your request. Header substitution on a redirect does not change.
+- Each redirect of a task uses the service mutator and the message signing mode that the task started with. If you set a different mutator while the task runs, the change applies to the next task.
+- **Breaking:** While Approov is enabled, a task whose own `task.delegate` implements `URLSession:didReceiveChallenge:completionHandler:` or the redirect callback fails before it connects. Give that delegate to the session instead.
+- WebSockets are not supported. The package checks a WebSocket connection, but adds no token to it. See [WebSockets](ADVANCED.md#websockets).
+
+### Added
+- The standard mutators `.CLOSE_FAILURE`, the default, which keeps the 3.5.x decisions, and `.ALWAYS_PROCEED`, which never aborts a request. Install one with `ApproovService.setServiceMutator(.ALWAYS_PROCEED)`, or `[ApproovService setServiceMutator:ApproovAlwaysProceedMutator.shared]` in Objective-C.
+- The names shared by all Approov packages: `setTokenHeader:prefix:`, `getTokenHeader`, `getTokenPrefix`, `setTraceIDHeader:`, `getTraceIDHeader`, `getUseApproovStatusIfNoToken`, `isApproovServiceEnabled`, `isApproovProtectionEnabled`, `setInstallAttributes:error:`, `setServiceMutator:` and `getServiceMutator`.
+- `getServerAdjustedCurrentTimeMS`, the current time adjusted to the Approov servers' clock where the Approov SDK provides it, otherwise the device clock.
+- `getSubstitutionHeaders` and `getSubstitutionQueryParams`.
+- `ApproovDefaultMessageSigning.combined()` and `combined(decisions:)` give a signer that adds both the install and the account signature and makes the decisions you pass, for example `ApproovService.setServiceMutator(ApproovDefaultMessageSigning.combined(decisions: .ALWAYS_PROCEED))`. In Objective-C, use `[ApproovDefaultMessageSigning combined]` or `combinedWithDecisions:`. See [message signing](ADVANCED.md#message-signing).
+- `ApproovMessageSigningModeInstallAndAccount` and `SignatureParametersFactory.setUseInstallAndAccountMessageSigning()` add the account signature to the install signature.
+
+### Deprecated
+- `setApproovTokenHeader:`, `getApproovTokenHeader`, `setApproovTokenPrefix:`, `getApproovTokenPrefix`, `setApproovTraceIDHeader:`, `getApproovTraceIDHeader` and `setInstallAttrsInToken:`. Use the shared names above.
+- `ApproovServiceMutatorDefault`. Use `.DEFAULT`, as in `ApproovService.setServiceMutator(.DEFAULT)`.
+
+### Removed
+- **Breaking:** `prefetch` and `setProceedOnNetworkFailure:`, which had no effect.
+
+### Fixed
+- `getLastARC` makes no token fetch of its own. It gives the ARC of the most recent fetch of the package.
+- Requests in flight at once with different binding header values each receive a token bound to their own value.
+- Query parameter substitution matches the key as written, substitutes every occurrence, and keeps the placeholder when the URL cannot carry the value.
+- An exclusion pattern that is not a valid regular expression is logged as an error and not added.
+- A task wrapped through a proxy is protected. A task that cannot be unwrapped, or whose request cannot be updated, fails with an error instead of being sent without Approov.
+- One failed request no longer leaves its task suspended, and a task without a completion handler reports the real error, not `NSURLErrorCancelled`. The session and its other tasks are not affected.
+- Calling `initialize` again no longer lets a task that is created or started meanwhile go out without Approov.
+- A request sent again from `task.currentRequest` is protected afresh and its secret is never used as a key.
+- A body redirected with 307 or 308 keeps its `Content-Digest`.
+- Your session delegate now receives the WebSocket open and close callbacks.
+- A session delegate that does not implement `URLSession:didBecomeInvalidWithError:` or `URLSessionDidFinishEventsForBackgroundURLSession:` no longer stops the app when the session becomes invalid or finishes its background events.
+- The signed target URI is the URL as it is sent, without the fragment. It keeps the percent-encoding and an explicit default port, which URLSession sends in the `Host` header, so do not write `:443` or `:80` in your request URLs. A URL with no path is signed with the path `/`. `@authority` leaves out a default port and keeps any other. A host factory matches the host without regard to case or port.
+
 ## [3.5.5] - 2026-08-19
 
 ### Fixed

@@ -45,7 +45,7 @@ final class ApproovSubstitutionMutatorTests: XCTestCase {
 
     // Must match the ObjC suite: the platform SDK refuses a second initialization with a different
     // configuration, so a private config here passes alone and fails in a full run.
-    private let sharedTestConfig = "#cb-ivol#mAxOF0ekJUOC36J5XWmVmVipOcUoEdMjhPSp2FVtyTo="
+    private let sharedTestConfig = "#test-account#mAxOF0ekJUOC36J5XWmVmVipOcUoEdMjhPSp2FVtyTo="
     private let placeholder = "test-secure-string-key"
     // A second placeholder whose fetch the mini-SDK answers with REJECTED, so the mutator is consulted
     // with a status the default policy fails the request on.
@@ -55,10 +55,11 @@ final class ApproovSubstitutionMutatorTests: XCTestCase {
     override func setUp() {
         super.setUp()
         calls = []
-        // Mirrors reinitializeServiceWithTargetHostAndScenarioBody in the ObjC suite: the scenario has
+        // Mirrors startServiceWithTargetHostAndScenarioBody in the ObjC suite: the scenario has
         // to declare the target host as a protected domain, or the fetch returns UNPROTECTED_URL and no
         // substitution is attempted at all.
         MiniSDKAttesterProxyController.reset()
+        MiniSDKAttesterProxyController.resetSdkForTesting()
         let host = URL(string: targetURLString())?.host ?? ""
         XCTAssertFalse(host.isEmpty, "TESTING_REPLY_URL must carry a host")
         let caseName = "swift-mutator-" + UUID().uuidString.lowercased()
@@ -70,7 +71,7 @@ final class ApproovSubstitutionMutatorTests: XCTestCase {
         ApproovService.setLoggingLevel(.off)
 
         var initError: NSError?
-        ApproovService.initialize(sharedTestConfig, comment: "reinit-swift-mutator", error: &initError)
+        ApproovService.initialize(sharedTestConfig, comment: nil, error: &initError)
         XCTAssertNil(initError, "unexpected initialization error")
         ApproovService.addSubstitutionHeader("Api-Key", requiredPrefix: "")
         ApproovService.addSubstitutionQueryParam("api-key")
@@ -126,45 +127,43 @@ final class ApproovSubstitutionMutatorTests: XCTestCase {
                        "the refused request must come back with its placeholder untouched")
     }
 
-    // MARK: - Skip is honoured for every status, not only SUCCESS
+    // MARK: - A failed fetch writes its status whatever the mutator answers
 
-    // The interceptor used to treat a false return as a skip only when the status was SUCCESS; for any
-    // other status it fell through to the hardcoded branches and aborted anyway, so a custom mutator
-    // could not override a failing status even though the bridge protocol documents false as "skip".
-    // The observable difference is the returned request: an abort hands back the caller's original
-    // request, a skip hands back the processed one, which carries the Approov token.
-    func testMutatorCanSkipARejectedHeaderSubstitution() throws {
+    // The mutator is consulted for every substitution, a failed one included. Its answer decides only
+    // whether a secure string from SUCCESS is used: a failed fetch writes its status name in place of the
+    // placeholder, and the request proceeds with the Approov token.
+    func testMutatorIsConsultedOnARejectedHeaderSubstitution() throws {
         install(.skip)
         let updated = try updateRequest(headerValue: rejectedPlaceholder)
 
         XCTAssertTrue(calls.contains { $0 == "header:Api-Key:rejected" },
                       "the mutator must be consulted with the rejected status; calls=\(calls)")
-        XCTAssertEqual(updated?.value(forHTTPHeaderField: "Api-Key"), rejectedPlaceholder,
-                       "a skipped substitution leaves the placeholder in place")
+        XCTAssertEqual(updated?.value(forHTTPHeaderField: "Api-Key"), "REJECTED",
+                       "a failed fetch writes its status name in place of the placeholder")
         XCTAssertNotNil(updated?.value(forHTTPHeaderField: "Approov-Token"),
                         "the request must proceed with Approov processing, not be aborted")
     }
 
-    func testMutatorCanSkipARejectedQueryParamSubstitution() throws {
+    func testMutatorIsConsultedOnARejectedQueryParamSubstitution() throws {
         install(.skip)
         let updated = try updateRequest(query: "api-key=" + rejectedPlaceholder)
 
         XCTAssertTrue(calls.contains { $0 == "query:api-key:rejected" },
                       "the mutator must be consulted with the rejected status; calls=\(calls)")
-        XCTAssertEqual(updated?.url?.query, "api-key=" + rejectedPlaceholder,
-                       "a skipped substitution leaves the query placeholder in place")
+        XCTAssertEqual(updated?.url?.query, "api-key=REJECTED",
+                       "a failed fetch writes its status name in place of the query placeholder")
         XCTAssertNotNil(updated?.value(forHTTPHeaderField: "Approov-Token"),
                         "the request must proceed with Approov processing, not be aborted")
     }
 
-    // Guards the claim that honouring skip for every status changes nothing without a custom mutator:
-    // the default mutator throws on REJECTED, so the request must still be aborted unprocessed.
-    func testDefaultMutatorStillFailsClosedOnARejectedSubstitution() throws {
+    // The default mutator never aborts a request because of a secure string: a rejected fetch writes its
+    // status name in place of the placeholder and the request proceeds with the Approov token.
+    func testDefaultMutatorWritesTheStatusOfARejectedSubstitution() throws {
         let updated = try updateRequest(headerValue: rejectedPlaceholder)
 
-        XCTAssertEqual(updated?.value(forHTTPHeaderField: "Api-Key"), rejectedPlaceholder)
-        XCTAssertNil(updated?.value(forHTTPHeaderField: "Approov-Token"),
-                     "the default policy must abort a rejected substitution, returning the original request")
+        XCTAssertEqual(updated?.value(forHTTPHeaderField: "Api-Key"), "REJECTED")
+        XCTAssertNotNil(updated?.value(forHTTPHeaderField: "Approov-Token"),
+                        "the request must proceed with Approov processing")
     }
 
     private func install(_ behaviour: RecordingMutator.Behaviour) {

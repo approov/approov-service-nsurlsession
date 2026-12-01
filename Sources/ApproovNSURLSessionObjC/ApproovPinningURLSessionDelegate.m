@@ -41,6 +41,129 @@
 // tag for logging
 static const NSString *TAG = @"ApproovService";
 
+// the normalised hosts whose last connection the pin check refused, and the hosts warned of OS trust for
+// the pin set in osTrustPins, guarded by verdictLock
+static NSObject *verdictLock = nil;
+static NSMutableSet<NSString *> *refusedHosts = nil;
+static NSMutableSet<NSString *> *osTrustWarnings = nil;
+static NSDictionary *osTrustPins = nil;
+
+/**
+ * Gets a host as pins are looked up: lower case, with no trailing dot. This is the same as
+ * ApproovRequestPath.normalisedHost in the Swift part of the package.
+ *
+ * @param host is the host to normalise
+ * @return the normalised host
+ */
+static NSString *ApproovNormalisedHost(NSString *host) {
+    NSString *normalised = [host lowercaseString];
+    if ([normalised hasSuffix:@"."]) {
+        normalised = [normalised substringToIndex:normalised.length - 1];
+    }
+    return normalised;
+}
+
+/**
+ * Sets up the state shared by all pinning delegates.
+ */
++ (void)initialize {
+    if (self == [ApproovPinningURLSessionDelegate class]) {
+        verdictLock = [[NSObject alloc] init];
+        refusedHosts = [[NSMutableSet alloc] init];
+        osTrustWarnings = [[NSMutableSet alloc] init];
+    }
+}
+
+/**
+ * Records whether the last connection the pin check decided for a host was refused, so that the
+ * cancellation of a task to that host can be reported as an untrusted certificate.
+ *
+ * @param host is the host of the connection
+ * @param refused is YES if the connection was refused
+ */
++ (void)recordVerdictForHost:(NSString *)host refused:(BOOL)refused {
+    if (host == nil) {
+        return;
+    }
+    NSString *normalised = ApproovNormalisedHost(host);
+    @synchronized(verdictLock) {
+        if (refused) {
+            [refusedHosts addObject:normalised];
+        } else {
+            [refusedHosts removeObject:normalised];
+        }
+    }
+}
+
+/**
+ * see ApproovPinningURLSessionDelegate.h
+ */
++ (NSError *)pinningErrorReplacing:(NSError *)error {
+    if ((error == nil) || ![error.domain isEqualToString:NSURLErrorDomain] || (error.code != NSURLErrorCancelled)) {
+        return error;
+    }
+    id failingURL = error.userInfo[NSURLErrorFailingURLErrorKey];
+    if (![failingURL isKindOfClass:[NSURL class]]) {
+        id failingURLString = error.userInfo[NSURLErrorFailingURLStringErrorKey];
+        failingURL = [failingURLString isKindOfClass:[NSString class]] ? [NSURL URLWithString:failingURLString] : nil;
+    }
+    NSString *host = [(NSURL *)failingURL host];
+    if (host == nil) {
+        return error;
+    }
+    BOOL refused = NO;
+    @synchronized(verdictLock) {
+        refused = [refusedHosts containsObject:ApproovNormalisedHost(host)];
+    }
+    if (!refused) {
+        return error;
+    }
+    NSMutableDictionary *userInfo = [[NSMutableDictionary alloc] init];
+    userInfo[NSLocalizedDescriptionKey] = [NSString stringWithFormat:@"Approov pinning: certificate not trusted for %@", host];
+    userInfo[NSUnderlyingErrorKey] = error;
+    userInfo[NSURLErrorFailingURLErrorKey] = failingURL;
+    userInfo[NSURLErrorFailingURLStringErrorKey] = [(NSURL *)failingURL absoluteString];
+    return [NSError errorWithDomain:NSURLErrorDomain code:NSURLErrorServerCertificateUntrusted userInfo:userInfo];
+}
+
+#ifdef APPROOV_TESTING
+/**
+ * Forgets the verdicts and warnings, for tests.
+ */
++ (void)resetForTesting {
+    @synchronized(verdictLock) {
+        [refusedHosts removeAllObjects];
+        [osTrustWarnings removeAllObjects];
+        osTrustPins = nil;
+    }
+}
+#endif
+
+/**
+ * Logs once per host and pin set that a listed host with no pins and no Managed Trust Roots relies on OS
+ * trust, naming the host and never a pin.
+ *
+ * @param host is the normalised host
+ * @param pins is the current pin set
+ */
++ (void)warnOfOSTrustForHost:(NSString *)host pins:(NSDictionary *)pins {
+    BOOL first = NO;
+    @synchronized(verdictLock) {
+        if (![osTrustPins isEqualToDictionary:pins]) {
+            osTrustPins = [pins copy];
+            [osTrustWarnings removeAllObjects];
+        }
+        if (![osTrustWarnings containsObject:host]) {
+            [osTrustWarnings addObject:host];
+            first = YES;
+        }
+    }
+    if (first) {
+        [ApproovService logWithLevel:ApproovLogLevelWarning
+            format:@"%@: pin verification %@ has no pins and no Managed Trust Roots, so its connections rely on OS trust", TAG, host];
+    }
+}
+
 /**
  * Initialize the SPKI header constants.
  */
@@ -99,7 +222,9 @@ static const NSString *TAG = @"ApproovService";
  *  https://developer.apple.com/documentation/foundation/nsurlsessiondelegate/1407776-urlsession?language=objc
  */
 - (void)URLSession:(NSURLSession *)session didBecomeInvalidWithError:(NSError *)error {
-    [self.optionalURLDelegate URLSession:session didBecomeInvalidWithError:error];
+    if ([self.optionalURLDelegate respondsToSelector:@selector(URLSession:didBecomeInvalidWithError:)]) {
+        [self.optionalURLDelegate URLSession:session didBecomeInvalidWithError:error];
+    }
 }
 
 /**
@@ -107,7 +232,9 @@ static const NSString *TAG = @"ApproovService";
  *  https://developer.apple.com/documentation/foundation/nsurlsessiondelegate/1617185-urlsessiondidfinisheventsforback?language=objc
  */
 - (void)URLSessionDidFinishEventsForBackgroundURLSession:(NSURLSession *)session {
-    [self.optionalURLDelegate URLSessionDidFinishEventsForBackgroundURLSession:session];
+    if ([self.optionalURLDelegate respondsToSelector:@selector(URLSessionDidFinishEventsForBackgroundURLSession:)]) {
+        [self.optionalURLDelegate URLSessionDidFinishEventsForBackgroundURLSession:session];
+    }
 }
 
 /**
@@ -123,12 +250,15 @@ didReceiveChallenge:(NSURLAuthenticationChallenge *)challenge
         SecTrustRef serverTrust = [self shouldAcceptAuthenticationChallenge:challenge error:&error];
         if (error != nil) {
             [ApproovService logWithLevel:ApproovLogLevelError format:@"%@: pinning check error: %@", TAG, error.localizedDescription];
+            [ApproovPinningURLSessionDelegate recordVerdictForHost:challenge.protectionSpace.host refused:YES];
             completionHandler(NSURLSessionAuthChallengeCancelAuthenticationChallenge, nil);
         } else if (serverTrust == nil) {
             [ApproovService logWithLevel:ApproovLogLevelError format:@"%@: pins rejected", TAG];
+            [ApproovPinningURLSessionDelegate recordVerdictForHost:challenge.protectionSpace.host refused:YES];
             completionHandler(NSURLSessionAuthChallengeCancelAuthenticationChallenge, nil);
         } else {
             [ApproovService logWithLevel:ApproovLogLevelDebug format:@"%@: pins accepted", TAG];
+            [ApproovPinningURLSessionDelegate recordVerdictForHost:challenge.protectionSpace.host refused:NO];
             completionHandler(NSURLSessionAuthChallengePerformDefaultHandling, NULL);
         }
     } else {
@@ -155,12 +285,15 @@ didReceiveChallenge:(NSURLAuthenticationChallenge *)challenge
         SecTrustRef serverTrust = [self shouldAcceptAuthenticationChallenge:challenge error:&error];
         if (error != nil) {
             [ApproovService logWithLevel:ApproovLogLevelError format:@"%@: pinning check error: %@", TAG, error.localizedDescription];
+            [ApproovPinningURLSessionDelegate recordVerdictForHost:challenge.protectionSpace.host refused:YES];
             completionHandler(NSURLSessionAuthChallengeCancelAuthenticationChallenge, nil);
         } else if (serverTrust == nil) {
             [ApproovService logWithLevel:ApproovLogLevelError format:@"%@: pins rejected", TAG];
+            [ApproovPinningURLSessionDelegate recordVerdictForHost:challenge.protectionSpace.host refused:YES];
             completionHandler(NSURLSessionAuthChallengeCancelAuthenticationChallenge, nil);
         } else {
             [ApproovService logWithLevel:ApproovLogLevelDebug format:@"%@: pins accepted", TAG];
+            [ApproovPinningURLSessionDelegate recordVerdictForHost:challenge.protectionSpace.host refused:NO];
             completionHandler(NSURLSessionAuthChallengePerformDefaultHandling, nil);
         }
     } else if ([self.optionalURLDelegate respondsToSelector:@selector(URLSession:task:didReceiveChallenge:completionHandler:)]) {
@@ -177,8 +310,14 @@ didReceiveChallenge:(NSURLAuthenticationChallenge *)challenge
 - (void)URLSession:(NSURLSession *)session
               task:(NSURLSessionTask *)task
 didCompleteWithError:(NSError *)error {
+    // a task the Approov protection step failed reports the error it was failed with, and a connection the pin
+    // check refused is reported as an untrusted certificate, not a cancellation
+    NSError *delivered = [ApproovSessionTaskObserver takeFailureForTask:task];
+    if (delivered == nil) {
+        delivered = [ApproovPinningURLSessionDelegate pinningErrorReplacing:error];
+    }
     if ([self.optionalURLDelegate respondsToSelector:@selector(URLSession:task:didCompleteWithError:)]) {
-        [self.optionalURLDelegate URLSession:session task:task didCompleteWithError:error];
+        [self.optionalURLDelegate URLSession:session task:task didCompleteWithError:delivered];
     }
 }
 
@@ -191,10 +330,51 @@ didCompleteWithError:(NSError *)error {
 willPerformHTTPRedirection:(NSHTTPURLResponse *)response
         newRequest:(NSURLRequest *)request
  completionHandler:(void (^)(NSURLRequest *))completionHandler {
+    // what the package added to the attempt that was redirected is stripped before anyone sees the follow-up,
+    // which is then protected as a new request for its target. The server chose the query of the follow-up,
+    // so its values are not substituted. The follow-up is decided by the service mutator and message signing
+    // mode the task started with. An attempt the package did not protect is followed as it is. An
+    // upload task sends its own body, so its follow-up keeps the request as it is.
+    NSURLRequest *followUp = request;
+    BOOL wasProtected = NO;
+    id<ApproovServiceMutatorBridgeProtocol> bridge = [ApproovService mutatorBridge];
+    if (bridge != nil) {
+        NSURLRequest *stripped = [bridge redirectFollowUp:request previous:task.currentRequest
+                                              restoreBody:![task isKindOfClass:[NSURLSessionUploadTask class]]];
+        if (stripped != nil) {
+            followUp = stripped;
+            wasProtected = YES;
+        }
+    }
+    void (^protect)(NSURLRequest *) = ^(NSURLRequest *next) {
+        if ((next == nil) || !wasProtected || ![ApproovService isApproovEnabled]) {
+            completionHandler(next);
+            return;
+        }
+        // the token fetch may take a while, so it is not made on the delegate queue
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+            NSError *error = nil;
+            NSURLRequest *protectedRequest = [ApproovService updateRedirectWithApproov:next
+                                                                              original:task.originalRequest
+                                                                         sessionConfig:session.configuration
+                                                                             decisions:[ApproovSessionTaskObserver decisionsForTask:task]
+                                                                                 error:&error];
+            if (error != nil) {
+                // the redirect fails the request, which reports the error rather than its cancellation or
+                // the redirect response
+                [ApproovSessionTaskObserver failRunningTask:task error:error];
+                completionHandler(nil);
+                [task cancel];
+            } else {
+                completionHandler(protectedRequest);
+            }
+        });
+    };
     if ([self.optionalURLDelegate respondsToSelector:@selector(URLSession:task:willPerformHTTPRedirection:newRequest:completionHandler:)]) {
-        [self.optionalURLDelegate URLSession:session task:task willPerformHTTPRedirection:response newRequest:request completionHandler:completionHandler];
+        [self.optionalURLDelegate URLSession:session task:task willPerformHTTPRedirection:response newRequest:followUp
+                           completionHandler:protect];
     } else {
-        completionHandler(request);
+        protect(followUp);
     }
 }
 
@@ -370,7 +550,33 @@ totalBytesExpectedToWrite:(int64_t)totalBytesExpectedToWrite {
         [self.optionalURLDelegate URLSession:session downloadTask:downloadTask didWriteData:bytesWritten totalBytesWritten:totalBytesWritten totalBytesExpectedToWrite:totalBytesExpectedToWrite];
     }
 }
- 
+
+/**
+ *  Tells the delegate that the WebSocket task successfully negotiated the handshake with the endpoint
+ *  https://developer.apple.com/documentation/foundation/nsurlsessionwebsocketdelegate/3181185-urlsession?language=objc
+ */
+- (void)URLSession:(NSURLSession *)session
+     webSocketTask:(NSURLSessionWebSocketTask *)webSocketTask
+didOpenWithProtocol:(NSString *)protocol API_AVAILABLE(ios(13.0), macos(10.15), watchos(6.0)) {
+    id<NSURLSessionWebSocketDelegate> webSocketDelegate = (id<NSURLSessionWebSocketDelegate>)self.optionalURLDelegate;
+    if ([webSocketDelegate respondsToSelector:@selector(URLSession:webSocketTask:didOpenWithProtocol:)]) {
+        [webSocketDelegate URLSession:session webSocketTask:webSocketTask didOpenWithProtocol:protocol];
+    }
+}
+
+/**
+ *  Tells the delegate that the WebSocket task received a close frame from the server endpoint
+ *  https://developer.apple.com/documentation/foundation/nsurlsessionwebsocketdelegate/3181184-urlsession?language=objc
+ */
+- (void)URLSession:(NSURLSession *)session
+     webSocketTask:(NSURLSessionWebSocketTask *)webSocketTask
+  didCloseWithCode:(NSURLSessionWebSocketCloseCode)closeCode
+            reason:(NSData *)reason API_AVAILABLE(ios(13.0), macos(10.15), watchos(6.0)) {
+    id<NSURLSessionWebSocketDelegate> webSocketDelegate = (id<NSURLSessionWebSocketDelegate>)self.optionalURLDelegate;
+    if ([webSocketDelegate respondsToSelector:@selector(URLSession:webSocketTask:didCloseWithCode:reason:)]) {
+        [webSocketDelegate URLSession:session webSocketTask:webSocketTask didCloseWithCode:closeCode reason:reason];
+    }
+}
 
 // Error codes related to TLS certificate processing
 typedef NS_ENUM(NSUInteger, SecCertificateRefError)
@@ -512,21 +718,48 @@ typedef NS_ENUM(NSUInteger, SecCertificateRefError)
         }
     }
 
-    // get the Approov pins for the host domain
-    NSDictionary<NSString *, NSArray<NSString *> *> *approovPins = [ApproovService getPins:@"public-key-sha256"];
+    // get the Approov pins; once initialized the SDK always has them, so pins that cannot be read refuse
+    // the connection
     NSString *host = challenge.protectionSpace.host;
-    NSArray<NSString *> *pinsForHost = approovPins[host];
+    NSDictionary<NSString *, NSArray<NSString *> *> *approovPins = [ApproovService getPins:@"public-key-sha256"];
+    if (approovPins == nil) {
+        [ApproovService logWithLevel:ApproovLogLevelError format:@"%@: pin verification: pins unavailable for %@", TAG, host];
+        return nil;
+    }
 
-    // if there are no pins for the domain (but the host is present) then use any managed trust roots instead
-    if ((pinsForHost != nil) && [pinsForHost count] == 0)
-        pinsForHost = approovPins[@"*"];
-
-    // if we are not pinning then we consider this level of trust to be acceptable
-    if ((pinsForHost == nil) || [pinsForHost count] == 0) {
+    // the pins for the host, looked up without regard to case or a trailing dot; a host that is not listed
+    // is not pinned
+    NSString *wanted = ApproovNormalisedHost(host);
+    BOOL listed = NO;
+    NSMutableArray<NSString *> *pinsForHost = [NSMutableArray array];
+    for (NSString *key in approovPins) {
+        if (![key isKindOfClass:[NSString class]] || [key isEqualToString:@"*"] ||
+            ![ApproovNormalisedHost(key) isEqualToString:wanted]) {
+            continue;
+        }
+        listed = YES;
+        NSArray<NSString *> *pins = approovPins[key];
+        if ([pins isKindOfClass:[NSArray class]]) {
+            [pinsForHost addObjectsFromArray:pins];
+        }
+    }
+    if (!listed) {
         [ApproovService logWithLevel:ApproovLogLevelInfo format:@"%@: host %@ not pinned", TAG, host];
         return serverTrust;
     }
-    
+    if ([pinsForHost count] == 0) {
+        // no pins of its own, so the Managed Trust Roots apply, and with none of those either the
+        // connection relies on OS trust
+        NSArray<NSString *> *trustRoots = approovPins[@"*"];
+        if ([trustRoots isKindOfClass:[NSArray class]]) {
+            [pinsForHost addObjectsFromArray:trustRoots];
+        }
+        if ([pinsForHost count] == 0) {
+            [ApproovPinningURLSessionDelegate warnOfOSTrustForHost:wanted pins:approovPins];
+            return serverTrust;
+        }
+    }
+
     // iterate over the certificate chain
     int certCountInChain = (int)SecTrustGetCertificateCount(serverTrust);
     int indexCurrentCert = 0;

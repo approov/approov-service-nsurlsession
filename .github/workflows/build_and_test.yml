@@ -19,9 +19,6 @@ jobs:
       GIT_BRANCH: "${{ github.ref }}"
       CURRENT_TAG: "${{ github.ref_name }}"
       # Worker endpoints: consumed from GitHub organisation variables first.
-      # If the org variable is not set the value is an empty string; the probe
-      # step below falls back to the test worker defaults used by the local
-      # service-layer contract test fixture.
       # Worker management (create / redeploy) logic is centralized in the
       # core-service-layers-testing script, but invoked here when needed.
       TESTING_REPLY_URL: ${{ vars.TESTING_REPLY_URL }}
@@ -54,18 +51,18 @@ jobs:
         with:
           repository: approov/core-service-layers-testing
           token: ${{ secrets.CORE_SERVICE_LAYERS_TESTING_PAT }}
-          ref: a5adaaccd18b53d4511cd65987b5ac25517b8c9c
+          # this branch carries the test harness for this release line
+          ref: spec/okhttp-release-3.7.0
           path: core-service-layers-testing
 
       - name: Configure mini-SDK path
-        run: echo "APPROOV_MINI_SDK_PATH=$GITHUB_WORKSPACE/core-service-layers-testing/mini-sdk/ios" >> "$GITHUB_ENV"
+        run: echo "APPROOV_MINI_SDK_PATH=$GITHUB_WORKSPACE/core-service-layers-testing/mini-sdk-3.7.0/ios" >> "$GITHUB_ENV"
 
       # -----------------------------------------------------------------------
       # 3. Verify worker endpoints (with auto-redeploy)
       #
-      #    URLs are resolved with the following precedence:
-      #      1. GitHub org variable  (TESTING_REPLY_URL / _UNPROTECTED)
-      #      2. Built-in test worker defaults (replay.ivol.workers.dev / ...)
+      #    URLs come from the GitHub org variables
+      #    (TESTING_REPLY_URL / _UNPROTECTED).
       #
       #    If the workers are unavailable, this step invokes the management
       #    script in core-service-layers-testing to redeploy them.
@@ -73,8 +70,17 @@ jobs:
       - name: Verify worker endpoints
         run: |
           # ── URL resolution ──────────────────────────────────────────────────
-          PROTECTED_URL="${TESTING_REPLY_URL:-https://replay.ivol.workers.dev}"
-          UNPROTECTED_URL="${TESTING_REPLY_URL_UNPROTECTED:-https://replay-unprotected.ivol.workers.dev}"
+          # URLs MUST be set as GitHub organisation/repository variables.
+          # No hardcoded fallback is provided to avoid exposing endpoints
+          # in the public repository.
+          if [[ -z "$TESTING_REPLY_URL" || -z "$TESTING_REPLY_URL_UNPROTECTED" ]]; then
+            echo "ERROR: TESTING_REPLY_URL and TESTING_REPLY_URL_UNPROTECTED must be"
+            echo "       set as GitHub organisation or repository variables."
+            exit 1
+          fi
+
+          PROTECTED_URL="$TESTING_REPLY_URL"
+          UNPROTECTED_URL="$TESTING_REPLY_URL_UNPROTECTED"
 
           echo "TESTING_REPLY_URL=$PROTECTED_URL"       >> "$GITHUB_ENV"
           echo "TESTING_REPLY_URL_UNPROTECTED=$UNPROTECTED_URL" >> "$GITHUB_ENV"
@@ -261,7 +267,7 @@ jobs:
           check "podspec s.version"          "s.version      = \"$VERSION\""            approov-service-nsurlsession.podspec
           check "Package.swift releaseTAG"   "releaseTAG = \"$VERSION\""                 Package.swift
           check "telemetry user property"    "approov-service-nsurlsession/$VERSION"     Sources/ApproovNSURLSessionObjC/ApproovService.m
-          check "README CocoaPods snippet"   "approov-service-nsurlsession', '$VERSION'" README.md
+          check "README CocoaPods snippet"   "approov-service-nsurlsession.git', :tag => '$VERSION'" README.md
           check "README SwiftPM snippet"     "approov-service-nsurlsession.git\", from: \"$VERSION\"" README.md
 
           if [ "$fail" -ne 0 ]; then
@@ -352,4 +358,3 @@ jobs:
           git tag -a "$VERSION" -m "Release $VERSION" "$GITHUB_SHA"
           git push origin "refs/tags/$VERSION"
           echo "Tagged $VERSION at $GITHUB_SHA"
-          echo "CocoaPods is end of life and published manually: pod trunk push approov-service-nsurlsession.podspec from the tag."

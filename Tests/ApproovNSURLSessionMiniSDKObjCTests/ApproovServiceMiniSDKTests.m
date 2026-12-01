@@ -26,12 +26,13 @@
 @implementation ApproovServiceMiniSDKTests
 
 - (NSString *)validInitialConfig {
-    return @"#cb-ivol#mAxOF0ekJUOC36J5XWmVmVipOcUoEdMjhPSp2FVtyTo=";
+    return @"#test-account#mAxOF0ekJUOC36J5XWmVmVipOcUoEdMjhPSp2FVtyTo=";
 }
 
 - (void)setUp {
     [super setUp];
     [MiniSDKAttesterProxyController reset];
+    [MiniSDKAttesterProxyController resetSdkForTesting];
     [ApproovService clearMutatorBridgeOverrideForTesting];
     [ApproovService resetForTesting];
     [ApproovService setLoggingLevel:ApproovLogLevelOff];
@@ -47,10 +48,10 @@
 #pragma mark - Initialization
 
 - (void)testInitializeIgnoresSameConfig {
-    XCTAssertTrue([self initializeServiceWithComment:@"reinit-nsurlsession-tests"]);
+    XCTAssertTrue([self initializeServiceWithComment:nil]);
 
     NSError *error = nil;
-    [ApproovService initialize:[self validInitialConfig] comment:@"reinit-same-config" error:&error];
+    [ApproovService initialize:[self validInitialConfig] comment:nil error:&error];
 
     XCTAssertNil(error);
     XCTAssertTrue([ApproovService isInitialized]);
@@ -81,7 +82,7 @@
     XCTAssertTrue([ApproovService isInitialized]);
     XCTAssertFalse([ApproovService isApproovEnabled]);
 
-    XCTAssertTrue([self reinitializeServiceWithTargetHostAndScenarioBody:@""]);
+    XCTAssertTrue([self startServiceWithTargetHostAndScenarioBody:@""]);
 
     NSURLRequest *request = [NSURLRequest requestWithURL:[NSURL URLWithString:[self targetURLString]]];
     NSDictionary *reply = [self fetchNetworkReplyForRequest:request];
@@ -92,7 +93,7 @@
 }
 
 - (void)testValidConfigThenEmptyConfigKeepsProtectionEnabled {
-    XCTAssertTrue([self reinitializeServiceWithTargetHostAndScenarioBody:@""]);
+    XCTAssertTrue([self startServiceWithTargetHostAndScenarioBody:@""]);
 
     NSError *error = nil;
     [ApproovService initialize:@"" comment:@"empty-config-after-valid" error:&error];
@@ -136,7 +137,7 @@
 - (void)testResumeSwizzleIsInstalledAndIdempotent {
     NSUInteger swizzleCountBefore = [ApproovService sessionTaskSwizzleCountForTesting];
 
-    XCTAssertTrue([self initializeServiceWithComment:@"reinit-swizzle"]);
+    XCTAssertTrue([self initializeServiceWithComment:nil]);
 
     NSUInteger swizzleCountAfterFirstInit = [ApproovService sessionTaskSwizzleCountForTesting];
     XCTAssertTrue([ApproovService isSessionTaskSwizzledForTesting]);
@@ -144,7 +145,7 @@
                   (swizzleCountAfterFirstInit == swizzleCountBefore + 1));
 
     NSError *error = nil;
-    [ApproovService initialize:[self validInitialConfig] comment:@"reinit-swizzle-again" error:&error];
+    [ApproovService initialize:[self validInitialConfig] comment:nil error:&error];
 
     XCTAssertNil(error);
     XCTAssertEqual(swizzleCountAfterFirstInit, [ApproovService sessionTaskSwizzleCountForTesting]);
@@ -165,7 +166,7 @@
 }
 
 - (void)testPrecheckTreatsUnknownKeyAsSuccess {
-    XCTAssertTrue([self initializeServiceWithComment:@"reinit-precheck"]);
+    XCTAssertTrue([self initializeServiceWithComment:nil]);
 
     NSError *error = nil;
     [ApproovService precheck:&error];
@@ -174,13 +175,13 @@
 }
 
 - (void)testGetDeviceIDReturnsMiniSDKDeviceID {
-    XCTAssertTrue([self initializeServiceWithComment:@"reinit-device-id"]);
+    XCTAssertTrue([self initializeServiceWithComment:nil]);
 
     XCTAssertEqualObjects([ApproovService getDeviceID], @"daIvmEWBA2gvZny7a/RC/w==");
 }
 
 - (void)testUpdateRequestAddsTokenAndTraceIDToProtectedRequest {
-    XCTAssertTrue([self reinitializeServiceWithTargetHostAndScenarioBody:@""]);
+    XCTAssertTrue([self startServiceWithTargetHostAndScenarioBody:@""]);
 
     NSURLRequest *request = [NSURLRequest requestWithURL:[NSURL URLWithString:[self targetURLString]]];
     NSDictionary *reply = [self fetchNetworkReplyForRequest:request];
@@ -191,7 +192,7 @@
 }
 
 - (void)testUpdateRequestSkipsUnprotectedDomain {
-    XCTAssertTrue([self reinitializeServiceWithTargetHostAndScenarioBody:@""]);
+    XCTAssertTrue([self startServiceWithTargetHostAndScenarioBody:@""]);
 
     NSURLRequest *request = [NSURLRequest requestWithURL:[NSURL URLWithString:[self unprotectedURLString]]];
     NSDictionary *reply = [self fetchNetworkReplyForRequest:request];
@@ -202,7 +203,7 @@
 }
 
 - (void)testUpdateRequestSkipsExcludedURL {
-    XCTAssertTrue([self reinitializeServiceWithTargetHostAndScenarioBody:@""]);
+    XCTAssertTrue([self startServiceWithTargetHostAndScenarioBody:@""]);
     [ApproovService addExclusionURLRegex:@"^.*excluded.*$"];
 
     NSString *urlString = [[self targetURLString] stringByAppendingString:@"/excluded"];
@@ -214,7 +215,7 @@
 }
 
 - (void)testUpdateRequestProceedsWithoutTokenOnNoApproovService {
-    XCTAssertTrue([self reinitializeServiceWithTargetHostAndScenarioBody:@""]);
+    XCTAssertTrue([self startServiceWithTargetHostAndScenarioBody:@""]);
     [MiniSDKAttesterProxyController setNextAttestationDirectiveJSON:
         @"{"
           @"\"operation\":\"fetchApproovToken\","
@@ -227,12 +228,12 @@
     NSDictionary *reply = [self fetchNetworkReplyForRequest:request];
 
     XCTAssertNotNil(reply);
-    XCTAssertNil([self headerFromReply:reply key:@"Approov-Token"]);
+    XCTAssertEqualObjects([self headerFromReply:reply key:@"Approov-Token"], @"");
 }
 
 - (void)testNilTokenPrefixIsNormalizedToEmptyString {
-    XCTAssertTrue([self reinitializeServiceWithTargetHostAndScenarioBody:@""]);
-    [ApproovService setApproovTokenPrefix:nil];
+    XCTAssertTrue([self startServiceWithTargetHostAndScenarioBody:@""]);
+    [ApproovService setTokenHeader:@"Approov-Token" prefix:nil];
 
     NSURLRequest *request = [NSURLRequest requestWithURL:[NSURL URLWithString:[self targetURLString]]];
     NSError *error = nil;
@@ -242,7 +243,7 @@
     NSString *tokenHeader = [updatedRequest valueForHTTPHeaderField:@"Approov-Token"];
 
     XCTAssertNil(error);
-    XCTAssertEqualObjects([ApproovService getApproovTokenPrefix], @"");
+    XCTAssertEqualObjects([ApproovService getTokenPrefix], @"");
     XCTAssertNotNil(tokenHeader);
     XCTAssertFalse([tokenHeader hasPrefix:@"(null)"]);
 }
@@ -253,7 +254,7 @@
     // so this asserts what actually reaches an attestation rather than what the source contains.
     // The version segment is deliberately not hardcoded - CI stamps the "dev" placeholder at release,
     // so the assertion is on the prefix plus a non-empty version.
-    XCTAssertTrue([self reinitializeServiceWithTargetHostAndScenarioBody:@""]);
+    XCTAssertTrue([self startServiceWithTargetHostAndScenarioBody:@""]);
 
     NSURLRequest *request = [NSURLRequest requestWithURL:[NSURL URLWithString:[self targetURLString]]];
     NSError *error = nil;
@@ -278,64 +279,65 @@
     XCTAssertEqualObjects(userProperty, expected);
 }
 
-- (void)testSuccessWithEmptyTokenOmitsTheTokenHeader {
-    // Missing Artifacts Fallback: with no token available and the
-    // status fallback disabled, the header must be OMITTED - not sent empty, and not sent as the prefix
-    // alone. A domain registered for secure-string substitution or pinning only reaches exactly this
-    // shape: the fetch succeeds but no token is minted for it.
-    XCTAssertTrue([self reinitializeServiceWithTargetHostAndScenarioBody:@""]);
-    [ApproovService setApproovTokenPrefix:@"Bearer "];
-    [MiniSDKAttesterProxyController setNextAttestationDirectiveJSON:
-        @"{"
-          @"\"operation\":\"fetchApproovToken\","
-          @"\"response\":{"
-            @"\"status\":\"SUCCESS\","
-            @"\"emptyToken\":true"
-          @"}"
-        @"}"];
-
-    NSURLRequest *request = [NSURLRequest requestWithURL:[NSURL URLWithString:[self targetURLString]]];
+// starts the package as a new app process would, with the account configuration and no scenario
+- (void)startWithoutScenario {
+    [MiniSDKAttesterProxyController reset];
+    [MiniSDKAttesterProxyController resetSdkForTesting];
+    [ApproovService resetForTesting];
+    [ApproovService setLoggingLevel:ApproovLogLevelOff];
     NSError *error = nil;
-    NSURLRequest *updatedRequest = [ApproovService updateRequestWithApproov:request
-                                                              sessionConfig:[NSURLSessionConfiguration ephemeralSessionConfiguration]
-                                                                      error:&error];
-
+    [ApproovService initialize:[self validInitialConfig] comment:nil error:&error];
     XCTAssertNil(error);
-    NSString *tokenHeader = [updatedRequest valueForHTTPHeaderField:@"Approov-Token"];
-    XCTAssertNil(tokenHeader,
-                 @"expected the token header to be omitted, got %@", tokenHeader ? [NSString stringWithFormat:@"\"%@\"", tokenHeader] : @"nil");
 }
 
-- (void)testEmptyTokenWithStatusFallbackEnabledSendsTheStatus {
-    // The counterpart: setUseApproovStatusIfNoToken is the supported way to give the backend evidence
-    // that Approov ran, so with it enabled the header carries the status rather than being omitted.
-    XCTAssertTrue([self reinitializeServiceWithTargetHostAndScenarioBody:@""]);
-    [ApproovService setUseApproovStatusIfNoToken:YES];
+// sends a request to the target after a NO_APPROOV_SERVICE token fetch, which gives no token
+- (NSURLRequest *)updateRequestAfterNoApproovService {
     [MiniSDKAttesterProxyController setNextAttestationDirectiveJSON:
         @"{"
           @"\"operation\":\"fetchApproovToken\","
           @"\"response\":{"
-            @"\"status\":\"SUCCESS\","
-            @"\"emptyToken\":true"
+            @"\"status\":\"NO_APPROOV_SERVICE\","
+            @"\"token\":\"\""
           @"}"
         @"}"];
-
     NSURLRequest *request = [NSURLRequest requestWithURL:[NSURL URLWithString:[self targetURLString]]];
     NSError *error = nil;
     NSURLRequest *updatedRequest = [ApproovService updateRequestWithApproov:request
                                                               sessionConfig:[NSURLSessionConfiguration ephemeralSessionConfiguration]
                                                                       error:&error];
-
     XCTAssertNil(error);
-    XCTAssertEqualObjects([updatedRequest valueForHTTPHeaderField:@"Approov-Token"], @"SUCCESS");
+    return updatedRequest;
+}
+
+- (void)testNoTokenSendsAnEmptyTokenAfterThePrefix {
+    // with no token and the status fallback off, the header holds an empty token after the prefix, as
+    // the evidence that Approov processing ran
+    [self startWithoutScenario];
+    [ApproovService setTokenHeader:@"Approov-Token" prefix:@"Bearer "];
+
+    NSString *tokenHeader = [[self updateRequestAfterNoApproovService] valueForHTTPHeaderField:@"Approov-Token"];
+
+    XCTAssertEqualObjects(tokenHeader, @"Bearer ");
+}
+
+- (void)testNoTokenWithStatusFallbackEnabledSendsTheStatus {
+    // setUseApproovStatusIfNoToken gives the backend evidence that Approov ran, so the header carries
+    // the status name after the prefix
+    [self startWithoutScenario];
+    [ApproovService setTokenHeader:@"Approov-Token" prefix:@"Bearer "];
+    [ApproovService setUseApproovStatusIfNoToken:YES];
+
+    NSURLRequest *updatedRequest = [self updateRequestAfterNoApproovService];
+
+    XCTAssertEqualObjects([updatedRequest valueForHTTPHeaderField:@"Approov-Token"], @"Bearer NO_APPROOV_SERVICE");
 }
 
 - (void)testEmptyTraceIDDoesNotProduceAnEmptyHeader {
     // Missing Artifacts Fallback: an empty artifact must be omitted,
     // never sent as an empty-valued header. The SDK returns an empty string when no trace ID is
     // available, so a nil check alone is not sufficient.
-    XCTAssertTrue([self reinitializeServiceWithTargetHostAndScenarioBody:@""]);
-    [ApproovService setApproovTraceIDHeader:@"Approov-TraceID"];
+    XCTAssertTrue([self startServiceWithTargetHostAndScenarioBody:@""]);
+    [ApproovService setTraceIDHeader:@"Approov-TraceID"];
     [MiniSDKAttesterProxyController setNextAttestationDirectiveJSON:
         @"{"
           @"\"operation\":\"fetchApproovToken\","
@@ -356,10 +358,57 @@
                  @"an empty trace ID must not be sent as an empty-valued header");
 }
 
+#pragma mark - 3.7.0 Shared Names
+
+- (void)testSetInstallAttributesNeedsProtection {
+    NSError *error = nil;
+    [ApproovService initialize:@"" comment:nil error:&error];
+    XCTAssertNil(error);
+    XCTAssertTrue([ApproovService isApproovServiceEnabled]);
+    XCTAssertFalse([ApproovService isApproovProtectionEnabled]);
+
+    XCTAssertFalse([ApproovService setInstallAttributes:@"signed.install.attributes" error:&error]);
+    XCTAssertEqualObjects(error.domain, @"approov");
+    XCTAssertEqualObjects(error.localizedDescription, @"setInstallAttributes: SDK not initialized");
+}
+
+- (void)testServerAdjustedTimeNeedsProtection {
+    NSError *error = nil;
+    [ApproovService initialize:@"" comment:nil error:&error];
+    XCTAssertNil(error);
+
+    XCTAssertEqual([ApproovService getServerAdjustedCurrentTimeMS:&error], 0);
+    XCTAssertEqualObjects(error.domain, @"approov");
+}
+
+- (void)testDeprecatedHeaderNamesSetTheSameState {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+    [ApproovService setApproovTokenHeader:@"X-Token"];
+    [ApproovService setApproovTokenPrefix:@"T "];
+    [ApproovService setApproovTraceIDHeader:@"X-Trace"];
+    XCTAssertEqualObjects([ApproovService getApproovTokenHeader], @"X-Token");
+    XCTAssertEqualObjects([ApproovService getApproovTraceIDHeader], @"X-Trace");
+#pragma clang diagnostic pop
+    XCTAssertEqualObjects([ApproovService getTokenHeader], @"X-Token");
+    XCTAssertEqualObjects([ApproovService getTokenPrefix], @"T ");
+    XCTAssertEqualObjects([ApproovService getTraceIDHeader], @"X-Trace");
+}
+
+- (void)testStandardMutatorsCanBeSetFromObjectiveC {
+    Class alwaysProceed = NSClassFromString(@"ApproovAlwaysProceedMutator");
+    XCTAssertNotNil(alwaysProceed);
+    id mutator = [alwaysProceed valueForKey:@"shared"];
+    [ApproovService setServiceMutator:mutator];
+    XCTAssertEqualObjects([[ApproovService getServiceMutator] description], @"ApproovServiceMutator.ALWAYS_PROCEED");
+    [ApproovService setServiceMutator:nil];
+    XCTAssertEqualObjects([[ApproovService getServiceMutator] description], @"ApproovServiceMutator.CLOSE_FAILURE");
+}
+
 #pragma mark - Secure Strings and Custom JWT
 
 - (void)testFetchSecureStringReturnsConfiguredValue {
-    XCTAssertTrue([self initializeServiceWithComment:@"reinit-secure-string"]);
+    XCTAssertTrue([self initializeServiceWithComment:nil]);
     [MiniSDKAttesterProxyController setNextAttestationDirectiveJSON:
         @"{"
           @"\"operation\":\"fetchSecureString\","
@@ -377,7 +426,7 @@
 }
 
 - (void)testFetchSecureStringReturnsNilForUnknownKey {
-    XCTAssertTrue([self initializeServiceWithComment:@"reinit-secure-string-unknown"]);
+    XCTAssertTrue([self initializeServiceWithComment:nil]);
     [MiniSDKAttesterProxyController setNextAttestationDirectiveJSON:
         @"{"
           @"\"operation\":\"fetchSecureString\","
@@ -394,7 +443,7 @@
 }
 
 - (void)testFetchCustomJWTReturnsSignedJWT {
-    XCTAssertTrue([self initializeServiceWithComment:@"reinit-custom-jwt"]);
+    XCTAssertTrue([self initializeServiceWithComment:nil]);
 
     NSError *error = nil;
     NSString *jwt = [ApproovService fetchCustomJWT:@"{\"role\":\"tester\"}" error:&error];
@@ -408,7 +457,7 @@
 #pragma mark - Message Signing
 
 - (void)testRequiredBodyDigestFailurePropagatesFromMessageSigning {
-    XCTAssertTrue([self reinitializeServiceWithTargetHostAndScenarioBody:@""]);
+    XCTAssertTrue([self startServiceWithTargetHostAndScenarioBody:@""]);
     [ApproovService setMessageSigningMode:ApproovMessageSigningModeInstall];
     [ApproovService setMessageSigningBodyDigestRequired:YES];
 
@@ -422,6 +471,7 @@
                                                                       error:&error];
 
     XCTAssertNotNil(error);
+    XCTAssertEqualObjects(error.domain, NSURLErrorDomain);
     XCTAssertTrue([error.localizedDescription containsString:@"required body digest"]);
     XCTAssertNil([updatedRequest valueForHTTPHeaderField:@"Signature"]);
     XCTAssertNil([updatedRequest valueForHTTPHeaderField:@"Signature-Input"]);
@@ -492,7 +542,7 @@
 
 - (void)testHeaderSubstitutionRejectionWithNullErrorDoesNotCrash {
     // Establish a protected domain so updateRequestWithApproov processes the request.
-    XCTAssertTrue([self reinitializeServiceWithTargetHostAndScenarioBody:@""]);
+    XCTAssertTrue([self startServiceWithTargetHostAndScenarioBody:@""]);
     [ApproovService addSubstitutionHeader:@"X-API-Key" requiredPrefix:nil];
 
     // The directive is operation-specific: fetchApproovToken consumes the scenario (not this
@@ -518,7 +568,7 @@
 }
 
 - (void)testQueryParamSubstitutionNetworkFailureWithNullErrorDoesNotCrash {
-    XCTAssertTrue([self reinitializeServiceWithTargetHostAndScenarioBody:@""]);
+    XCTAssertTrue([self startServiceWithTargetHostAndScenarioBody:@""]);
     [ApproovService addSubstitutionQueryParam:@"api-key"];
 
     [MiniSDKAttesterProxyController setNextAttestationDirectiveJSON:
@@ -619,7 +669,7 @@
                                                                   sender:sender];
 }
 
-- (BOOL)reinitializeServiceWithTargetHostAndScenarioBody:(NSString *)scenarioBody {
+- (BOOL)startServiceWithTargetHostAndScenarioBody:(NSString *)scenarioBody {
     NSURL *targetURL = [NSURL URLWithString:[self targetURLString]];
     NSString *targetHost = targetURL.host;
     XCTAssertNotNil(targetHost);
@@ -633,7 +683,7 @@
         : [NSString stringWithFormat:@"%@,%@", domainsJSON, scenarioBody];
     NSString *scenarioJSON = [self scenarioJSONWithCaseName:[self uniqueCaseNameWithPrefix:@"target-host"]
                                                        body:fullBody];
-    return [self reinitializeServiceWithScenarioJSON:scenarioJSON comment:@"reinit-target-host"];
+    return [self startServiceWithScenarioJSON:scenarioJSON];
 }
 
 - (void)objcInitializeServiceWithComment:(NSString *)comment error:(NSError **)error {
@@ -647,15 +697,17 @@
     return error == nil;
 }
 
-- (BOOL)reinitializeServiceWithScenarioJSON:(NSString *)scenarioJSON comment:(NSString *)comment {
+// initializes the package on a fresh test SDK, which reads a scenario only on its first initialization
+- (BOOL)startServiceWithScenarioJSON:(NSString *)scenarioJSON {
     [MiniSDKAttesterProxyController reset];
+    [MiniSDKAttesterProxyController resetSdkForTesting];
     if (scenarioJSON != nil) {
         [MiniSDKAttesterProxyController loadScenarioJSON:scenarioJSON];
     }
     [ApproovService setLoggingLevel:ApproovLogLevelOff];
 
     NSError *error = nil;
-    [self objcInitializeServiceWithComment:comment error:&error];
+    [self objcInitializeServiceWithComment:nil error:&error];
     XCTAssertNil(error);
     return error == nil;
 }

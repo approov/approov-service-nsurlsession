@@ -24,6 +24,7 @@ typedef NS_ENUM(NSInteger, ApproovMessageSigningMode) {
     ApproovMessageSigningModeDisabled = 0,
     ApproovMessageSigningModeInstall,
     ApproovMessageSigningModeAccount,
+    ApproovMessageSigningModeInstallAndAccount,
 };
 
 typedef NS_ENUM(NSInteger, ApproovLogLevel) {
@@ -41,37 +42,33 @@ typedef NS_ENUM(NSInteger, ApproovLogLevel) {
 
 @class ApproovTokenFetchResult;
 
+// ApproovServiceMutatorBridgeProtocol is what the Swift ApproovServiceMutatorBridge gives this package. It is
+// internal to the package: an app uses ApproovService.
 @protocol ApproovServiceMutatorBridgeProtocol <NSObject>
-- (void)setUseAccountSigning:(BOOL)useAccountSigning;
-- (void)setBodyDigestRequired:(BOOL)bodyDigestRequired;
-- (void)setBodyDigestEnabled:(BOOL)bodyDigestEnabled;
+- (void)setServiceMutatorObject:(id _Nullable)mutator;
+- (id _Nonnull)serviceMutatorObject;
 - (void)resetServiceMutator;
-- (void)processRequest:(NSMutableURLRequest * _Nonnull)request tokenHeader:(NSString * _Nullable)tokenHeader;
-- (void)processRequest:(NSMutableURLRequest * _Nonnull)request tokenHeader:(NSString * _Nullable)tokenHeader traceIDHeader:(NSString * _Nullable)traceIDHeader;
-- (void)processRequest:(NSMutableURLRequest * _Nonnull)request
-           tokenHeader:(NSString * _Nullable)tokenHeader
-         traceIDHeader:(NSString * _Nullable)traceIDHeader
-    substitutionHeaders:(NSArray<NSString *> * _Nullable)substitutionHeaders
-           originalURL:(NSString * _Nullable)originalURL
-substitutionQueryParams:(NSArray<NSString *> * _Nullable)substitutionQueryParams;
-- (NSInteger)processRequest:(NSMutableURLRequest * _Nonnull)request
-                tokenHeader:(NSString * _Nullable)tokenHeader
-              traceIDHeader:(NSString * _Nullable)traceIDHeader
-         substitutionHeaders:(NSArray<NSString *> * _Nullable)substitutionHeaders
-                originalURL:(NSString * _Nullable)originalURL
-    substitutionQueryParams:(NSArray<NSString *> * _Nullable)substitutionQueryParams
-               errorPointer:(NSError * _Nullable * _Nullable)errorPointer;
+- (void)configureMessageSigningMode:(NSInteger)mode bodyDigestEnabled:(BOOL)bodyDigestEnabled bodyDigestRequired:(BOOL)bodyDigestRequired;
+- (void)recordLastARC:(NSString * _Nullable)arc;
+- (NSString * _Nonnull)getLastARC;
+- (int64_t)serverAdjustedCurrentTimeMS;
+- (id _Nonnull)currentDecisions;
+- (NSURLRequest * _Nullable)protectRequest:(NSURLRequest * _Nonnull)request
+                             sessionConfig:(NSURLSessionConfiguration * _Nullable)sessionConfig
+                                     error:(NSError * _Nullable * _Nullable)error NS_SWIFT_NAME(protectRequest(_:sessionConfig:));
+- (NSURLRequest * _Nullable)protectRequest:(NSURLRequest * _Nonnull)request
+                             sessionConfig:(NSURLSessionConfiguration * _Nullable)sessionConfig
+                                 decisions:(id _Nullable)decisions
+                                     error:(NSError * _Nullable * _Nullable)error NS_SWIFT_NAME(protectRequest(_:sessionConfig:decisions:));
+- (NSURLRequest * _Nullable)protectRedirect:(NSURLRequest * _Nonnull)request
+                                     original:(NSURLRequest * _Nullable)original
+                                sessionConfig:(NSURLSessionConfiguration * _Nullable)sessionConfig
+                                    decisions:(id _Nullable)decisions
+                                        error:(NSError * _Nullable * _Nullable)error NS_SWIFT_NAME(protectRedirect(_:original:sessionConfig:decisions:));
 - (BOOL)shouldProcessPinningRequest:(NSURLRequest * _Nonnull)request;
-- (NSInteger)handleInterceptorFetchTokenResult:(id _Nonnull)result url:(NSString * _Nonnull)url errorPointer:(NSError * _Nullable * _Nullable)errorPointer;
-// Substitution decisions. Return 1 to substitute, 0 to skip. A mutator that wants the request to fail
-// throws, which arrives here as a non-nil errorPointer alongside 0; a 0 with no error means "skip this
-// substitution", which is how the default mutator reports UNKNOWN_KEY.
-- (NSInteger)handleInterceptorHeaderSubstitutionResult:(id _Nonnull)result
-                                                header:(NSString * _Nonnull)header
-                                          errorPointer:(NSError * _Nullable * _Nullable)errorPointer;
-- (NSInteger)handleInterceptorQueryParamSubstitutionResult:(id _Nonnull)result
-                                                  queryKey:(NSString * _Nonnull)queryKey
-                                              errorPointer:(NSError * _Nullable * _Nullable)errorPointer;
+- (NSURLRequest * _Nullable)redirectFollowUp:(NSURLRequest * _Nonnull)request
+                                    previous:(NSURLRequest * _Nullable)previous
+                                 restoreBody:(BOOL)restoreBody;
 @end
 
 NS_ASSUME_NONNULL_BEGIN
@@ -98,27 +95,36 @@ NS_ASSUME_NONNULL_BEGIN
 + (void)initialize:(NSString *)configString comment:(nullable NSString *)comment error:(NSError * _Nullable * _Nullable)error;
 + (BOOL)isInitialized;
 + (BOOL)isApproovEnabled;
++ (BOOL)isApproovServiceEnabled;
++ (BOOL)isApproovProtectionEnabled;
 + (void)setLoggingLevel:(ApproovLogLevel)level;
 + (ApproovLogLevel)getLoggingLevel;
 + (BOOL)shouldLogAtLevel:(ApproovLogLevel)level NS_SWIFT_NAME(shouldLog(at:));
 + (void)logWithLevel:(ApproovLogLevel)level format:(NSString *)format, ... NS_FORMAT_FUNCTION(2, 3) NS_SWIFT_UNAVAILABLE("");
-+ (void)setProceedOnNetworkFailure:(BOOL)proceed;
 + (void)setDevKey:(NSString *)devKey;
 + (void)setBindingHeader:(NSString *)newHeader;
 + (NSString *)getBindingHeader;
-+ (void)setApproovTokenHeader:(NSString *)newHeader;
-+ (NSString *)getApproovTokenHeader;
-+ (void)setApproovTokenPrefix:(nullable NSString *)newHeaderPrefix;
-+ (NSString *)getApproovTokenPrefix;
-+ (void)setApproovTraceIDHeader:(NSString *)newHeader;
-+ (NSString *)getApproovTraceIDHeader;
++ (void)setTokenHeader:(NSString *)header prefix:(nullable NSString *)prefix;
++ (NSString *)getTokenHeader;
++ (NSString *)getTokenPrefix;
++ (void)setTraceIDHeader:(nullable NSString *)header;
++ (NSString *)getTraceIDHeader;
++ (void)setApproovTokenHeader:(NSString *)newHeader __attribute__((deprecated("Use setTokenHeader:prefix: instead")));
++ (NSString *)getApproovTokenHeader __attribute__((deprecated("Use getTokenHeader instead")));
++ (void)setApproovTokenPrefix:(nullable NSString *)newHeaderPrefix __attribute__((deprecated("Use setTokenHeader:prefix: instead")));
++ (NSString *)getApproovTokenPrefix __attribute__((deprecated("Use getTokenPrefix instead")));
++ (void)setApproovTraceIDHeader:(NSString *)newHeader __attribute__((deprecated("Use setTraceIDHeader: instead")));
++ (NSString *)getApproovTraceIDHeader __attribute__((deprecated("Use getTraceIDHeader instead")));
++ (void)setServiceMutator:(nullable id)mutator NS_REFINED_FOR_SWIFT;
++ (id)getServiceMutator NS_REFINED_FOR_SWIFT;
 + (void)addSubstitutionHeader:(NSString *)header requiredPrefix:(nullable NSString *)prefix;
 + (void)removeSubstitutionHeader:(NSString *)header;
++ (NSDictionary<NSString *, NSString *> *)getSubstitutionHeaders;
 + (void)addSubstitutionQueryParam:(NSString *)key;
 + (void)removeSubstitutionQueryParam:(NSString *)key;
++ (NSSet<NSString *> *)getSubstitutionQueryParams;
 + (void)addExclusionURLRegex:(NSString *)urlRegex;
 + (void)removeExclusionURLRegex:(NSString *)urlRegex;
-+ (void)prefetch;
 + (void)precheck:(NSError * _Nullable * _Nullable)error;
 + (NSString *)getDeviceID;
 + (void)setDataHashInToken:(NSString *)data;
@@ -129,6 +135,8 @@ NS_ASSUME_NONNULL_BEGIN
 + (void)setMessageSigningBodyDigestRequired:(BOOL)required;
 + (BOOL)getMessageSigningBodyDigestRequired;
 + (void)setUseApproovStatusIfNoToken:(BOOL)shouldUse;
++ (BOOL)getUseApproovStatusIfNoToken;
++ (int64_t)getServerAdjustedCurrentTimeMS:(NSError * _Nullable * _Nullable)error NS_REFINED_FOR_SWIFT;
 + (nullable NSString *)getMessageSignature:(NSString *)message __attribute__((deprecated("Use getAccountMessageSignature or getInstallMessageSignature instead")));
 + (nullable NSString *)getAccountMessageSignature:(NSString *)message;
 + (nullable NSString *)getInstallMessageSignature:(NSString *)message;
@@ -137,11 +145,18 @@ NS_ASSUME_NONNULL_BEGIN
 + (nullable NSString *)fetchCustomJWT:(NSString *)payload error:(NSError * _Nullable * _Nullable)error;
 + (NSDictionary *)getPins:(NSString *)pinType;
 + (NSString *)getLastARC;
-+ (void)setInstallAttrsInToken:(NSString *)attrs;
++ (BOOL)setInstallAttributes:(NSString *)attrs error:(NSError * _Nullable * _Nullable)error;
++ (void)setInstallAttrsInToken:(NSString *)attrs __attribute__((deprecated("Use setInstallAttributes:error: instead")));
 + (void)interceptSessionTask:(NSURLSessionTask *)task sessionConfig:(nullable NSURLSessionConfiguration *)sessionConfig
         completionHandler:(nullable CompletionHandlerType)completionHandler;
 + (nullable NSURLRequest *)updateRequestWithApproov:(NSURLRequest *)request
         sessionConfig:(nullable NSURLSessionConfiguration *)sessionConfig error:(NSError * _Nullable * _Nullable)error;
++ (nullable NSURLRequest *)updateRequestWithApproov:(NSURLRequest *)request
+        sessionConfig:(nullable NSURLSessionConfiguration *)sessionConfig decisions:(nullable id)decisions
+        error:(NSError * _Nullable * _Nullable)error;
++ (nullable NSURLRequest *)updateRedirectWithApproov:(NSURLRequest *)request original:(nullable NSURLRequest *)original
+        sessionConfig:(nullable NSURLSessionConfiguration *)sessionConfig decisions:(nullable id)decisions
+        error:(NSError * _Nullable * _Nullable)error;
 + (BOOL)sharedUseApproovStatusIfNoToken;
 + (NSMutableSet<NSString *> *)sharedExclusionURLRegexs;
 + (id<ApproovServiceMutatorBridgeProtocol> _Nullable)mutatorBridge;
@@ -151,6 +166,7 @@ NS_ASSUME_NONNULL_BEGIN
 + (void)clearMutatorBridgeOverrideForTesting;
 + (NSUInteger)sessionTaskSwizzleCountForTesting;
 + (BOOL)isSessionTaskSwizzledForTesting;
++ (void)setLogSinkForTesting:(void (^ _Nullable)(ApproovLogLevel level, NSString *line))sink;
 #endif
 @end
 

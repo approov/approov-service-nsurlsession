@@ -1,7 +1,7 @@
 Pod::Spec.new do |s|
     s.name         = "approov-service-nsurlsession"
     s.module_name  = "approov_service_nsurlsession"
-    s.version      = "3.5.5"
+    s.version      = "3.7.0"
     s.summary      = "Approov mobile attestation SDK"
     s.description  = <<-DESC
       Approov SDK integrates security attestation and secure string fetching for both iOS and watchOS apps.
@@ -12,7 +12,7 @@ Pod::Spec.new do |s|
     s.source       = { :git => "https://github.com/approov/approov-service-nsurlsession.git", :tag => "#{s.version}" }
 
     # Supported platforms
-    s.ios.deployment_target = '11.0'
+    s.ios.deployment_target = '12.0'
     s.watchos.deployment_target = '9.0'
 
     # Specify the source code paths for the combined target
@@ -24,7 +24,7 @@ Pod::Spec.new do |s|
     s.static_framework = true
 
     # Dependency on the Approov SDK
-    s.dependency 'approov-ios-sdk', '~> 3.5.3'
+    s.dependency 'approov-ios-sdk', '~> 3.7.0'
     s.frameworks = 'Approov'
     s.dependency 'swift-http-structured-headers', '~> 1.4.0'
 

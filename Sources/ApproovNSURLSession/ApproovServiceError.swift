@@ -86,3 +86,36 @@ public enum ApproovServiceError: Error, LocalizedError, CustomNSError {
         return userInfo
     }
 }
+
+extension ApproovServiceError {
+    /**
+     * Gets the error as the Objective-C layer has always given it to the app: domain "approov", code 499,
+     * and the "type" and "message" user info keys, with the ARC and reasons for a rejection.
+     */
+    var approovNSError: NSError {
+        var userInfo: [String: Any] = [:]
+        let message: String
+        switch self {
+        case .permanentError(let text):
+            message = text
+            userInfo["type"] = "general"
+        case .networkingError(let text):
+            message = text
+            userInfo["type"] = "network"
+        case .rejectionError(let text, let ARC, let rejectionReasons):
+            message = text
+            userInfo["type"] = "rejection"
+            if let arc = ARC {
+                userInfo["rejectionARC"] = arc
+            }
+            if let reasons = rejectionReasons {
+                userInfo["rejectionReasons"] = reasons.joined(separator: ",")
+            }
+        }
+        userInfo[NSLocalizedDescriptionKey] = message
+        userInfo[NSLocalizedFailureReasonErrorKey] = message
+        userInfo[NSLocalizedRecoverySuggestionErrorKey] = message
+        userInfo["message"] = message
+        return NSError(domain: "approov", code: 499, userInfo: userInfo)
+    }
+}

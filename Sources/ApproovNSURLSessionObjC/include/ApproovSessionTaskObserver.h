@@ -56,6 +56,51 @@ NS_ASSUME_NONNULL_BEGIN
  - (void)addWithTask:(NSURLSessionTask *)sessionTask sessionConfig:(nullable NSURLSessionConfiguration *)sessionConfig
         completionHandler:(nullable CompletionHandlerType)completionHandler;
 
+/**
+ * Wraps a completion handler so that it is called at most once, and so that a connection the pin check refused is
+ * reported as an untrusted certificate rather than a cancellation. A task that the Approov protection step fails
+ * gets its error through the wrapped handler before it is cancelled, and the later cancellation is not passed on.
+ *
+ * @param completionHandler is the completion handler of the app, or nil if there is none
+ * @return the wrapped completion handler to give to both the task and the observer, or nil if there is none
+ */
++ (nullable CompletionHandlerType)gatedCompletionHandler:(nullable CompletionHandlerType)completionHandler;
+
+/**
+ * Gets the object whose resume is seen for a task: the task itself when it is a genuine NSURLSessionTask, the task
+ * it wraps when it is a forwarding wrapper that exposes it with a wrappedTask or wrappedObject method, or nil when it
+ * is neither.
+ *
+ * @param sessionTask is the task, or a wrapper of a task
+ * @return the task to observe, or nil if there is none
+ */
++ (nullable NSURLSessionTask *)observableTask:(NSURLSessionTask *)sessionTask;
+
+/**
+ * Takes the error the Approov protection step failed a task with, so that its completion reports that error rather
+ * than the cancellation that stopped the task.
+ *
+ * @param sessionTask is the task that completed
+ * @return the error the task was failed with, or nil if it was not failed
+ */
++ (nullable NSError *)takeFailureForTask:(NSURLSessionTask *)sessionTask;
+/**
+ * Fails a task that is already running, such as one whose redirect the package refuses. The error is kept for
+ * the delegate's didCompleteWithError, and a completion handler gets it now. The caller then stops the task.
+ *
+ * @param sessionTask is the task to fail
+ * @param error is the error the task fails with
+ */
++ (void)failRunningTask:(NSURLSessionTask *)sessionTask error:(NSError *)error;
+/**
+ * Gets the decisions of the service mutator and message signing mode that a task started with, which decide each
+ * of its redirects.
+ *
+ * @param sessionTask is the task
+ * @return the decisions, or nil if the package did not protect the task when it started
+ */
++ (nullable id)decisionsForTask:(NSURLSessionTask *)sessionTask;
+
  /**
   * Should be called if a resume is being attempted on the session task and determines if it should be executed or not. The first time an Approov
   * protected task resume call is made the actual resume not executed, but is used as an indicator that the Approov protection should be added. The
