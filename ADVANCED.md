@@ -80,7 +80,7 @@ ApproovService.setServiceMutator(ApproovDefaultMessageSigning.combined(decisions
 ```
 
 * `setMessageSigningMode:` signs with the install signature (`ApproovMessageSigningModeInstall`), the account signature (`ApproovMessageSigningModeAccount`), or both. The signer runs after the service mutator, so it signs under any decisions.
-* `combined` and `combinedWithDecisions:` return a signer that adds both signatures and makes the decisions you pass, or the default decisions. You install it as the service mutator, so another `setServiceMutator:` or an `initialize` removes it.
+* `combined` and `combinedWithDecisions:` return a signer that adds both signatures and makes the decisions you pass, or the default decisions. You install it as the service mutator, so another `setServiceMutator:` or an `initialize` removes it. Pass decisions that do not sign. If you pass a signer, only its decisions are used. A mutator of your own that calls another signer gets every request signed twice.
 
 The install signature, `ecdsa-p256-sha256`, uses a key unique to the app installation, held in the Secure Enclave. Its dictionary member is `install`. Your backend can check it only if the Approov token carries the install public key: turn that on with `approov policy -setInstallPubKey on`. The account signature, `hmac-sha256`, uses a shared account key. Its member is `account`. If one signature cannot be produced, the request goes ahead with the other, or unsigned. The package logs a missing signature as a warning once per process. It logs a request sent unsigned as an error once per process. It logs later ones at debug level.
 
