@@ -54,6 +54,7 @@ Entries marked **Breaking** need a source change.
 - A request sent again from `task.currentRequest` is protected afresh and its secret is never used as a key.
 - A body redirected with 307 or 308 keeps its `Content-Digest`.
 - Your session delegate now receives the WebSocket open and close callbacks.
+- A session delegate that does not implement `URLSession:didBecomeInvalidWithError:` or `URLSessionDidFinishEventsForBackgroundURLSession:` no longer stops the app when the session becomes invalid or finishes its background events.
 - The signed target URI is the URL as it is sent, without the fragment. It keeps the percent-encoding and an explicit default port, which URLSession sends in the `Host` header, so do not write `:443` or `:80` in your request URLs. A URL with no path is signed with the path `/`. `@authority` leaves out a default port and keeps any other. A host factory matches the host without regard to case or port.
 
 ## [3.5.5] - 2026-08-19

@@ -222,7 +222,9 @@ static NSString *ApproovNormalisedHost(NSString *host) {
  *  https://developer.apple.com/documentation/foundation/nsurlsessiondelegate/1407776-urlsession?language=objc
  */
 - (void)URLSession:(NSURLSession *)session didBecomeInvalidWithError:(NSError *)error {
-    [self.optionalURLDelegate URLSession:session didBecomeInvalidWithError:error];
+    if ([self.optionalURLDelegate respondsToSelector:@selector(URLSession:didBecomeInvalidWithError:)]) {
+        [self.optionalURLDelegate URLSession:session didBecomeInvalidWithError:error];
+    }
 }
 
 /**
@@ -230,7 +232,9 @@ static NSString *ApproovNormalisedHost(NSString *host) {
  *  https://developer.apple.com/documentation/foundation/nsurlsessiondelegate/1617185-urlsessiondidfinisheventsforback?language=objc
  */
 - (void)URLSessionDidFinishEventsForBackgroundURLSession:(NSURLSession *)session {
-    [self.optionalURLDelegate URLSessionDidFinishEventsForBackgroundURLSession:session];
+    if ([self.optionalURLDelegate respondsToSelector:@selector(URLSessionDidFinishEventsForBackgroundURLSession:)]) {
+        [self.optionalURLDelegate URLSessionDidFinishEventsForBackgroundURLSession:session];
+    }
 }
 
 /**

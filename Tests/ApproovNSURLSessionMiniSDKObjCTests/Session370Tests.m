@@ -47,6 +47,13 @@ static NSString *const Session370WrongPin = @"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
 
 @end
 
+// Session370SilentDelegate is an app session delegate that implements none of the optional delegate methods
+@interface Session370SilentDelegate : NSObject <NSURLSessionDelegate>
+@end
+
+@implementation Session370SilentDelegate
+@end
+
 // Session370TrustDecidingDelegate is a task delegate that would decide server trust for its task
 @interface Session370TrustDecidingDelegate : NSObject <NSURLSessionTaskDelegate>
 @property (atomic) BOOL challenged;
@@ -536,6 +543,20 @@ didOpenWithProtocol:(NSString *)protocol {
 
     XCTAssertNil(failure);
     XCTAssertTrue(token.length > 0, @"the task resumed while initialize ran again was sent without a token");
+}
+
+- (void)testADelegateWithoutOptionalMethodsOutlivesItsSession {
+    [self initializeWithPins:nil];
+    Session370SilentDelegate *delegate = [[Session370SilentDelegate alloc] init];
+    NSURLSession *session = [ApproovNSURLSession sessionWithConfiguration:[NSURLSessionConfiguration ephemeralSessionConfiguration]
+                                                                 delegate:delegate delegateQueue:nil];
+    [session invalidateAndCancel];
+
+    // the session tells its delegate that it became invalid shortly after, which must not reach a delegate that
+    // does not implement that callback
+    XCTestExpectation *settled = [[XCTestExpectation alloc] initWithDescription:@"settled"];
+    settled.inverted = YES;
+    (void)[XCTWaiter waitForExpectations:@[settled] timeout:1];
 }
 
 #pragma mark - WebSockets
