@@ -228,7 +228,7 @@
     NSDictionary *reply = [self fetchNetworkReplyForRequest:request];
 
     XCTAssertNotNil(reply);
-    XCTAssertNil([self headerFromReply:reply key:@"Approov-Token"]);
+    XCTAssertEqualObjects([self headerFromReply:reply key:@"Approov-Token"], @"");
 }
 
 - (void)testNilTokenPrefixIsNormalizedToEmptyString {
@@ -309,16 +309,15 @@
     return updatedRequest;
 }
 
-- (void)testNoTokenOmitsTheTokenHeader {
-    // with no token and the status fallback off, the header is left out: not sent empty, and not sent
-    // as the prefix alone
+- (void)testNoTokenSendsAnEmptyTokenAfterThePrefix {
+    // with no token and the status fallback off, the header holds an empty token after the prefix, as
+    // the evidence that Approov processing ran
     [self startWithoutScenario];
     [ApproovService setTokenHeader:@"Approov-Token" prefix:@"Bearer "];
 
     NSString *tokenHeader = [[self updateRequestAfterNoApproovService] valueForHTTPHeaderField:@"Approov-Token"];
 
-    XCTAssertNil(tokenHeader,
-                 @"expected the token header to be omitted, got %@", tokenHeader ? [NSString stringWithFormat:@"\"%@\"", tokenHeader] : @"nil");
+    XCTAssertEqualObjects(tokenHeader, @"Bearer ");
 }
 
 - (void)testNoTokenWithStatusFallbackEnabledSendsTheStatus {

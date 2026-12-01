@@ -401,25 +401,21 @@ enum ApproovRequestPath {
 
         var updated = request
         let changes = ApproovRequestMutations()
-        // the token and trace headers, holding the status name after a failure status if it is to be sent
+        // the token and trace headers. After a failure status the token header holds an empty token, or the
+        // status name if it is to be sent, as the evidence that Approov processing ran
         if shouldAddToken && status != .unknownURL && status != .unprotectedURL {
             let tokenHeader = ApproovService.getTokenHeader()
             let tokenPrefix = ApproovService.getTokenPrefix()
             let token = (approovResult.token.isEmpty && ApproovService.getUseApproovStatusIfNoToken())
                 ? statusName(status) : approovResult.token
-            if token.isEmpty {
-                // no token and no status to send: the header is left out rather than sent empty
-                ApproovLog.log(.info, "ApproovService: no Approov token available, omitting the \(tokenHeader) header")
-            } else {
-                guard isHeaderCarriable(tokenPrefix) else {
-                    throw ApproovRequestPathError.configuration("Approov header \(tokenHeader): invalid character in the token prefix")
-                }
-                guard isHeaderCarriable(token) else {
-                    throw ApproovRequestPathError.sdkValue("token", header: tokenHeader)
-                }
-                updated.setValue(tokenPrefix + token, forHTTPHeaderField: tokenHeader)
-                changes.setTokenHeaderKey(tokenHeader)
+            guard isHeaderCarriable(tokenPrefix) else {
+                throw ApproovRequestPathError.configuration("Approov header \(tokenHeader): invalid character in the token prefix")
             }
+            guard isHeaderCarriable(token) else {
+                throw ApproovRequestPathError.sdkValue("token", header: tokenHeader)
+            }
+            updated.setValue(tokenPrefix + token, forHTTPHeaderField: tokenHeader)
+            changes.setTokenHeaderKey(tokenHeader)
             let traceHeader = ApproovService.getTraceIDHeader()
             let traceID = approovResult.traceID
             if !traceHeader.isEmpty, !traceID.isEmpty {

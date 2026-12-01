@@ -10,7 +10,7 @@ Entries marked **Breaking** need a source change.
 - **Breaking:** A mutator hook that throws an error that is not in `NSURLErrorDomain` fails the request with an `NSURLErrorDomain` error (`NSURLErrorUnknown`) that names the hook. Your error is its underlying error. An `NSURLErrorDomain` error you throw reaches your app unchanged. The standard decisions still give the `approov` error.
 - A failed secure string fetch no longer fails the request. The status name replaces the placeholder, such as `Api-Key: REJECTED`, so a backend that checks the value must expect it. A value that is not a secure string key (`UNKNOWN_KEY`) is left as your app wrote it, as in 3.5.x.
 - A failed token fetch only affects requests to your Approov API domains, the hosts in your pin set. Requests to other hosts are sent unchanged.
-- `NO_APPROOV_SERVICE` sends the request with the trace header. The token header is left out, as in 3.5.x, unless `setUseApproovStatusIfNoToken:` is on.
+- A request that goes ahead after a failed token fetch, such as on `NO_APPROOV_SERVICE`, carries the token header with an empty token after any prefix, and the trace header. If message signing is on, the request is signed. In 3.5.x the token header was left out. approov-service-urlsession does the same.
 - With `setUseApproovStatusIfNoToken:YES` the token header holds the status name, such as `NO_NETWORK`, and network failures proceed instead of failing.
 - A request that is not https goes out as your app wrote it. If the token fetch gives `BAD_URL` and the service mutator lets the request continue, the package adds no token, status, trace header, secure string or signature.
 - APIs added with `approov api -add <domain> -noApproovToken` receive their secure strings.

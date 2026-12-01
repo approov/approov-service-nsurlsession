@@ -215,13 +215,19 @@ final class CombinedSigning371Tests: XCTestCase {
         XCTAssertEqual(processed.request?.value(forHTTPHeaderField: "X-Mutator"), "recorded")
         XCTAssertTrue(processed.request?.value(forHTTPHeaderField: "Signature-Input")?.contains("\"x-mutator\"") ?? false)
 
-        // a REJECTED token fetch proceeds, signed, as the delegate decides; the status is sent as the
-        // token, as an empty token leaves the token header out and an unsigned request
-        ApproovService.setUseApproovStatusIfNoToken(true)
+        // a REJECTED token fetch proceeds, signed, as the delegate decides: the token header holds an
+        // empty token, or the status name when that is to be sent, and the signature covers it
         let rejected = try update(base + "/b", tokenStatus: "REJECTED")
         XCTAssertNil(rejected.error, String(describing: rejected.error))
-        XCTAssertEqual(rejected.request?.value(forHTTPHeaderField: "Approov-Token"), "REJECTED")
+        XCTAssertEqual(rejected.request?.value(forHTTPHeaderField: "Approov-Token"), "")
         XCTAssertEqual(memberNames(rejected.request), ["install"])
+        XCTAssertTrue(rejected.request?.value(forHTTPHeaderField: "Signature-Input")?.contains("\"approov-token\"") ?? false,
+                      "the empty token header is not covered by the signature")
+        ApproovService.setUseApproovStatusIfNoToken(true)
+        let withStatus = try update(base + "/b", tokenStatus: "REJECTED")
+        XCTAssertNil(withStatus.error, String(describing: withStatus.error))
+        XCTAssertEqual(withStatus.request?.value(forHTTPHeaderField: "Approov-Token"), "REJECTED")
+        XCTAssertEqual(memberNames(withStatus.request), ["install"])
 
         // a request the delegate does not process gets nothing
         let skipped = try update(base + "/skip")

@@ -77,11 +77,11 @@ final class RequestPath370Tests: XCTestCase {
         XCTAssertEqual(String(describing: ApproovService.getServiceMutator()), "ApproovServiceMutator.CLOSE_FAILURE")
     }
 
-    func testCloseFailureProceedsOnNoApproovServiceWithoutAnEmptyToken() {
+    func testCloseFailureProceedsOnNoApproovServiceWithAnEmptyToken() {
         nextTokenFetch("NO_APPROOV_SERVICE", token: "")
         let outcome = protect(URLRequest(url: targetURL))
         XCTAssertNil(outcome.error)
-        XCTAssertNil(outcome.request?.value(forHTTPHeaderField: "Approov-Token"), "an empty token header was sent")
+        XCTAssertEqual(outcome.request?.value(forHTTPHeaderField: "Approov-Token"), "", "the empty token header was not sent")
     }
 
     func testCloseFailureAbortsANetworkFailureUnlessTheStatusIsSent() {
@@ -110,7 +110,7 @@ final class RequestPath370Tests: XCTestCase {
             nextTokenFetch(status, token: "")
             let outcome = protect(URLRequest(url: targetURL))
             XCTAssertNil(outcome.error, status)
-            XCTAssertNil(outcome.request?.value(forHTTPHeaderField: "Approov-Token"), status)
+            XCTAssertEqual(outcome.request?.value(forHTTPHeaderField: "Approov-Token"), "", status)
         }
         ApproovService.setUseApproovStatusIfNoToken(true)
         nextTokenFetch("REJECTED", token: "")

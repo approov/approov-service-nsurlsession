@@ -16,7 +16,7 @@ What the package adds to a request depends on the kind of host and on the result
 
 The headers your backend may receive:
 
-* `Approov-Token` carries the Approov token. If no token could be fetched and the request goes ahead, the header is left out, or holds the [status name](#sending-the-status-in-the-token-header).
+* `Approov-Token` carries the Approov token. If no token could be fetched and the request goes ahead, the header holds an empty token after any prefix, or the [status name](#sending-the-status-in-the-token-header).
 * `Signature` and `Signature-Input` carry the signatures, if you turned on [message signing](#message-signing). `Content-Digest` carries the body digest that they cover.
 * `Approov-TraceID` is an optional debug header. Your backend passes it through unchanged.
 
@@ -35,12 +35,12 @@ The package processes a task when your app first calls `resume` on it. It does n
 | :--- | :--- | :--- |
 | `SUCCESS` | proceeds with the token, any trace header, the secure strings and any signatures | same |
 | `UNPROTECTED_URL` | proceeds with the secure strings only | same |
-| `NO_APPROOV_SERVICE` | proceeds with the trace header and no token, or the status | same |
-| `NO_NETWORK`, `POOR_NETWORK`, `MITM_DETECTED` | fails with an error of type `network`, which the user can retry. With `setUseApproovStatusIfNoToken:YES` it proceeds with the status instead | proceeds with no token, or the status |
+| `NO_APPROOV_SERVICE` | proceeds with an empty token and any trace header, or the status | same |
+| `NO_NETWORK`, `POOR_NETWORK`, `MITM_DETECTED` | fails with an error of type `network`, which the user can retry. With `setUseApproovStatusIfNoToken:YES` it proceeds with the status instead | proceeds with an empty token, or the status |
 | `BAD_URL`, for a URL that is not https | fails with an error of type `general` | proceeds as your app wrote it, with no token, status, trace header, secure strings or signatures |
-| any other status, such as `REJECTED` | fails with an error of type `general` | proceeds with no token, or the status |
+| any other status, such as `REJECTED` | fails with an error of type `general` | proceeds with an empty token, or the status |
 
-A failure status for a host not added to Approov, or before the app has its first Approov configuration, sends the request unchanged. No standard mutator fails it. A request that goes ahead after a failed token fetch has no secure strings.
+A failure status for a host not added to Approov, or before the app has its first Approov configuration, sends the request unchanged. No standard mutator fails it. A request that goes ahead after a failed token fetch has no secure strings. If message signing is on, it is signed, and the signature covers the token header as sent.
 
 Under either mutator, these still fail the request:
 
@@ -50,7 +50,7 @@ Under either mutator, these still fail the request:
 
 ### Sending the status in the token header
 
-With `[ApproovService setUseApproovStatusIfNoToken:YES]`, a request that proceeds without a token carries the status name, such as `NO_NETWORK`, after any prefix. Under `CLOSE_FAILURE` the network statuses then proceed instead of failing, and `REJECTED` still fails. Without it, the token header is left out. The package never sends an empty token header.
+With `[ApproovService setUseApproovStatusIfNoToken:YES]`, a request that proceeds without a token carries the status name, such as `NO_NETWORK`, after any prefix. Under `CLOSE_FAILURE` the network statuses then proceed instead of failing, and `REJECTED` still fails. Without it, the token header holds an empty token after any prefix.
 
 ### Errors your app can see
 
