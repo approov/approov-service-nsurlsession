@@ -360,7 +360,7 @@ public class ApproovDefaultMessageSigning: NSObject, ApproovServiceMutator {
         if !produced {
             let first = !unsignedLogged
             unsignedLogged = true
-            let detail = missing.map { "\($0.0) signature \($0.1)" }.joined(separator: ": ")
+            let detail = missing.map { "\($0.0) signature \($0.1)" }.joined(separator: ", ")
             ApproovLog.log(first ? .error : .debug,
                            "ApproovService: no message signature could be produced, proceeding unsigned: \(detail)")
             return

@@ -73,7 +73,7 @@ final class MissingSignatureLogging371Tests: XCTestCase {
         let request = try send(installMissing: true, accountMissing: true)
         XCTAssertNil(request.value(forHTTPHeaderField: "Signature"))
         try send(installMissing: true, accountMissing: true)
-        let text = "no message signature could be produced, proceeding unsigned: install signature unavailable: account signature unavailable"
+        let text = "no message signature could be produced, proceeding unsigned: install signature unavailable, account signature unavailable"
         XCTAssertEqual(log.levels(containing: text), [.error, .debug])
         XCTAssertTrue(log.levels(containing: "signed without it").isEmpty)
     }
