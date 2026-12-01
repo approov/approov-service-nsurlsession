@@ -86,11 +86,13 @@ The install signature, `ecdsa-p256-sha256`, uses a key unique to the app install
 
 The default signature covers:
 
-* the request method and target URI, as the request is sent, without the fragment and without a default port (`:443` for `https`, `:80` for `http`)
+* the request method and target URI, exactly as the request is sent, without the fragment
 * the token header, and the trace header when the package added one
 * the `Authorization`, `Content-Length` and `Content-Type` headers, when present
 * a SHA-256 `Content-Digest` of the body, when the body is in `HTTPBody`. A streamed body is not digested. A [307 or 308 redirect](#redirects) keeps its digest.
 * a `created` time and a 15 second `expires`, from [getServerAdjustedCurrentTimeMS:](REFERENCE.md#getserveradjustedcurrenttimems), which follows the Approov servers' clock
+
+Do not write a default port (`:443` for `https`, `:80` for `http`) in your request URLs. URLSession sends it, and the target URI is signed with it. A backend or edge that drops the default port, such as Cloudflare's `request.url`, then cannot rebuild the signed value. A non-default port, such as `:8443`, is fine.
 
 `setMessageSigningBodyDigestRequired:YES` fails a request whose digest cannot be generated. To change the other choices, give a signer a factory from Swift, as [SignatureParametersFactory](REFERENCE.md#signatureparametersfactory) shows.
 

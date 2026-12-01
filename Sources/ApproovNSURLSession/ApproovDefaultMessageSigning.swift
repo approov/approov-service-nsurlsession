@@ -988,28 +988,23 @@ class ApproovURLSessionComponentProvider: ComponentProvider {
         return request.url?.scheme ?? "http"
     }
 
-    // @target-uri: the URL as it is sent, with its percent-encoding, without the fragment and without
-    // the scheme's default port, and with the path "/" if it has a host and no path
+    // @target-uri: the URL exactly as it is sent, with its percent-encoding and without the fragment. An
+    // explicit default port stays, because URLSession sends it in the Host header and the backend rebuilds
+    // the value from that. An empty path is sent as "/", so it is signed as "/" too.
     public func getTargetUri() -> String {
         guard let url = request.url else {
             return ""
         }
-        let hasDefaultPort = url.port.map { ApproovURLSessionComponentProvider.isDefaultPort($0, scheme: url.scheme) } ?? false
-        if var components = URLComponents(url: url, resolvingAgainstBaseURL: false),
-           hasDefaultPort || (components.host != nil && components.percentEncodedPath.isEmpty) {
-            if hasDefaultPort {
-                components.port = nil
-            }
-            if components.host != nil && components.percentEncodedPath.isEmpty {
-                components.percentEncodedPath = "/"
-            }
-            components.fragment = nil
-            if let target = components.string {
-                return target
-            }
+        let absolute = url.absoluteString
+        let target = absolute.firstIndex(of: "#").map { String(absolute[..<$0]) } ?? absolute
+        guard let host = url.host, !host.isEmpty, urlComponents()?.percentEncodedPath.isEmpty == true else {
+            return target
         }
-        let target = url.absoluteString
-        return target.firstIndex(of: "#").map { String(target[..<$0]) } ?? target
+        // the target is scheme://authority[?query], and an authority never holds a "?"
+        guard let query = target.firstIndex(of: "?") else {
+            return target + "/"
+        }
+        return String(target[..<query]) + "/" + String(target[query...])
     }
 
     public func getRequestTarget() -> String {
