@@ -119,7 +119,9 @@ static NSMutableSet<NSString *> *exclusionURLRegexs = nil;
 // Set of query parameters that may be substituted, specified by the key name
 static NSMutableSet<NSString *> *substitutionQueryParams = nil;
 
-// session task observer for initating Approov protection when the task is initially resumed
+// session task observer for initating Approov protection when the task is initially resumed. It is created
+// once, under initializerLock, before resume is swizzled, and never replaced or cleared, so the swizzled resume
+// can read it without the lock and a task resumed while initialize runs again is still protected
 static ApproovSessionTaskObserver *sessionTaskObserver;
 
 // has NSURLSessionTask resume already been swizzled
@@ -295,7 +297,6 @@ static void (^logSinkForTesting)(ApproovLogLevel, NSString *) = nil;
         isInitialized = NO;
         isApproovEnabled = NO;
 
-        sessionTaskObserver = nil;
         approovTokenHeader = @"Approov-Token";
         approovTokenPrefix = @"";
         approovTraceIDHeader = @"Approov-TraceID";
@@ -318,7 +319,9 @@ static void (^logSinkForTesting)(ApproovLogLevel, NSString *) = nil;
                 ApproovLogDebug(@"%@: Approov SDK already initialized", TAG);
             }
             [Approov setUserProperty:versionUserProperty];
-            sessionTaskObserver = [[ApproovSessionTaskObserver alloc] init];
+            if (sessionTaskObserver == nil) {
+                sessionTaskObserver = [[ApproovSessionTaskObserver alloc] init];
+            }
             [ApproovService swizzleSessionTask];
         } else {
             ApproovLogInfo(@"%@: initialized without Approov SDK protection", TAG);
@@ -367,7 +370,6 @@ static void (^logSinkForTesting)(ApproovLogLevel, NSString *) = nil;
     @synchronized(initializerLock) {
         isInitialized = NO;
         isApproovEnabled = NO;
-        sessionTaskObserver = nil;
         approovTokenHeader = @"Approov-Token";
         approovTokenPrefix = @"";
         approovTraceIDHeader = @"Approov-TraceID";
@@ -1231,8 +1233,10 @@ static void (^logSinkForTesting)(ApproovLogLevel, NSString *) = nil;
  */
 + (void)interceptSessionTask:(NSURLSessionTask *)task sessionConfig:(NSURLSessionConfiguration *)sessionConfig
         completionHandler:(CompletionHandlerType)completionHandler {
-    if (sessionTaskObserver != nil)
+    // isApproovEnabled waits for an initialize in progress, and the observer exists once it is YES
+    if ([ApproovService isApproovEnabled]) {
         [sessionTaskObserver addWithTask:task sessionConfig:sessionConfig completionHandler:completionHandler];
+    }
 }
 
 /**

@@ -50,6 +50,7 @@ Entries marked **Breaking** need a source change.
 - An exclusion pattern that is not a valid regular expression is logged as an error and not added.
 - A task wrapped through a proxy is protected. A task that cannot be unwrapped, or whose request cannot be updated, fails with an error instead of being sent without Approov.
 - One failed request no longer leaves its task suspended, and a task without a completion handler reports the real error, not `NSURLErrorCancelled`. The session and its other tasks are not affected.
+- Calling `initialize` again no longer lets a task that is created or started meanwhile go out without Approov.
 - A request sent again from `task.currentRequest` is protected afresh and its secret is never used as a key.
 - A body redirected with 307 or 308 keeps its `Content-Digest`.
 - Your session delegate now receives the WebSocket open and close callbacks.

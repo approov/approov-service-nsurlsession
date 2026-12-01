@@ -139,6 +139,46 @@ didOpenWithProtocol:(NSString *)protocol {
 
 @end
 
+// Session370BridgeHook passes every call to the real bridge, and runs a block once just before
+// resetServiceMutator, which initialize calls after it has reset the configuration
+@interface Session370BridgeHook : NSProxy
+- (instancetype)initWithTarget:(id)target beforeReset:(void (^)(void))beforeReset;
+@end
+
+@implementation Session370BridgeHook {
+    id _target;
+    void (^_beforeReset)(void);
+}
+
+- (instancetype)initWithTarget:(id)target beforeReset:(void (^)(void))beforeReset {
+    _target = target;
+    _beforeReset = [beforeReset copy];
+    return self;
+}
+
+- (NSMethodSignature *)methodSignatureForSelector:(SEL)selector {
+    return [_target methodSignatureForSelector:selector];
+}
+
+- (BOOL)respondsToSelector:(SEL)selector {
+    return [_target respondsToSelector:selector];
+}
+
+- (BOOL)conformsToProtocol:(Protocol *)protocol {
+    return [_target conformsToProtocol:protocol];
+}
+
+- (void)forwardInvocation:(NSInvocation *)invocation {
+    if (invocation.selector == @selector(resetServiceMutator) && _beforeReset != nil) {
+        void (^beforeReset)(void) = _beforeReset;
+        _beforeReset = nil;
+        beforeReset();
+    }
+    [invocation invokeWithTarget:_target];
+}
+
+@end
+
 /// The session and task behaviour of 3.7.0: a refused connection reports
 /// NSURLErrorServerCertificateUntrusted; pins are looked up per host without regard to case or a trailing
 /// dot; a listed host with no pins and no Managed Trust Roots connects on OS trust with one warning; pins that
@@ -466,6 +506,36 @@ didOpenWithProtocol:(NSString *)protocol {
     XCTAssertEqual(calls, 1u, @"the completion handler was called more than once");
     XCTAssertNotEqual(task.state, NSURLSessionTaskStateSuspended, @"the failed task was left suspended");
     [session invalidateAndCancel];
+}
+
+#pragma mark - Initialize again
+
+- (void)testATaskResumedWhileInitializeRunsAgainIsProtected {
+    [self initializeWithPins:nil];
+    NSURLSession *session = [ApproovNSURLSession sessionWithConfiguration:[NSURLSessionConfiguration ephemeralSessionConfiguration]];
+    XCTestExpectation *done = [self expectationWithDescription:@"request"];
+    __block NSString *token = nil;
+    __block NSError *failure = nil;
+    NSURLSessionDataTask *task = [session dataTaskWithURL:[self targetURL]
+                                        completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+        token = [self headerFromReplyData:data key:@"Approov-Token"];
+        failure = error;
+        [done fulfill];
+    }];
+
+    // the task is resumed from inside the second initialize, after it has reset the configuration
+    Session370BridgeHook *hook = [[Session370BridgeHook alloc] initWithTarget:[ApproovService mutatorBridge]
+                                                                  beforeReset:^{ [task resume]; }];
+    [ApproovService setMutatorBridgeOverrideForTesting:(id<ApproovServiceMutatorBridgeProtocol>)hook];
+    NSError *error = nil;
+    [ApproovService initialize:Session370AccountConfig comment:nil error:&error];
+    XCTAssertNil(error);
+    [self waitForExpectations:@[done] timeout:20];
+    [ApproovService clearMutatorBridgeOverrideForTesting];
+    [session invalidateAndCancel];
+
+    XCTAssertNil(failure);
+    XCTAssertTrue(token.length > 0, @"the task resumed while initialize ran again was sent without a token");
 }
 
 #pragma mark - WebSockets
