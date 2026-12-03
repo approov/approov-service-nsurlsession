@@ -3,6 +3,7 @@
 ## [3.7.1]
 
 - Fixed: the `@query` component now includes its leading `?`, as RFC 9421 requires.
+- Fixed: the `@target-uri` component no longer includes the user information of the URL, such as `user:password@`, which URLSession never sends.
 - Fixed: if the pins cannot be read, the connection relies on OS trust, as in 3.5.x. In 3.7.0 the package refused the connection.
 
 ## [3.7.0] - 2026-11-28

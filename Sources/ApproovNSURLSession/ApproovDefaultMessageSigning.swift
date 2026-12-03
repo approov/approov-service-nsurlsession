@@ -990,12 +990,13 @@ class ApproovURLSessionComponentProvider: ComponentProvider {
 
     // @target-uri: the URL exactly as it is sent, with its percent-encoding and without the fragment. An
     // explicit default port stays, because URLSession sends it in the Host header and the backend rebuilds
-    // the value from that. An empty path is sent as "/", so it is signed as "/" too.
+    // the value from that. An empty path is sent as "/", so it is signed as "/" too. The user information
+    // is never sent, so it is not signed.
     public func getTargetUri() -> String {
         guard let url = request.url else {
             return ""
         }
-        let absolute = url.absoluteString
+        let absolute = ApproovURLSessionComponentProvider.withoutUserInfo(url.absoluteString)
         let target = absolute.firstIndex(of: "#").map { String(absolute[..<$0]) } ?? absolute
         guard let host = url.host, !host.isEmpty, urlComponents()?.percentEncodedPath.isEmpty == true else {
             return target
@@ -1005,6 +1006,21 @@ class ApproovURLSessionComponentProvider: ComponentProvider {
             return target + "/"
         }
         return String(target[..<query]) + "/" + String(target[query...])
+    }
+
+    // a URL string without its user information: the authority runs from "//" to the first "/", "?" or "#",
+    // and the user information ends at the last "@" in it, because an "@" in a user name or password is
+    // percent-encoded
+    private static func withoutUserInfo(_ url: String) -> String {
+        guard let slashes = url.range(of: "//") else {
+            return url
+        }
+        let rest = url[slashes.upperBound...]
+        let authorityEnd = rest.firstIndex { $0 == "/" || $0 == "?" || $0 == "#" } ?? rest.endIndex
+        guard let at = rest[..<authorityEnd].lastIndex(of: "@") else {
+            return url
+        }
+        return String(url[..<slashes.upperBound]) + String(rest[rest.index(after: at)...])
     }
 
     public func getRequestTarget() -> String {
