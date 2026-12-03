@@ -306,16 +306,14 @@ didOpenWithProtocol:(NSString *)protocol {
 #pragma mark - Pinning
 
 - (void)testARefusedConnectionIsAnUntrustedCertificate {
-    [self initializeWithPins:nil];
-    [MiniSDKAttesterProxyController setNextPinningDirectiveJSON:@"{\"operation\": \"getPins\", \"shouldFail\": true}"];
+    [self initializeWithPins:[NSString stringWithFormat:@"{\"%@\": [\"%@\"]}", [self targetURL].host, Session370WrongPin]];
     NSError *error = [self send];
     XCTAssertEqualObjects(error.domain, NSURLErrorDomain);
     XCTAssertEqual(error.code, NSURLErrorServerCertificateUntrusted, @"%@", error);
 }
 
 - (void)testARefusedConnectionIsAnUntrustedCertificateForADelegateTask {
-    [self initializeWithPins:nil];
-    [MiniSDKAttesterProxyController setNextPinningDirectiveJSON:@"{\"operation\": \"getPins\", \"shouldFail\": true}"];
+    [self initializeWithPins:[NSString stringWithFormat:@"{\"%@\": [\"%@\"]}", [self targetURL].host, Session370WrongPin]];
     Session370Delegate *delegate = [[Session370Delegate alloc] init];
     delegate.completed = [self expectationWithDescription:@"task completed"];
     NSURLSession *session = [ApproovNSURLSession sessionWithConfiguration:[NSURLSessionConfiguration ephemeralSessionConfiguration]
@@ -345,11 +343,16 @@ didOpenWithProtocol:(NSString *)protocol {
     XCTAssertEqual([self warningCountNaming:host.lowercaseString], 1u, @"%@", self.warnings);
 }
 
-- (void)testPinsThatCannotBeReadRefuseTheConnection {
+- (void)testPinsThatCannotBeReadLetTheConnectionProceedOnOSTrust {
     [self initializeWithPins:nil];
     [MiniSDKAttesterProxyController setPinsUnavailable:YES];
-    NSError *error = [self send];
-    XCTAssertEqual(error.code, NSURLErrorServerCertificateUntrusted, @"%@", error);
+    XCTAssertNil([self send]);
+}
+
+- (void)testAFailedPinFetchLetsTheConnectionProceedOnOSTrust {
+    [self initializeWithPins:nil];
+    [MiniSDKAttesterProxyController setNextPinningDirectiveJSON:@"{\"operation\": \"getPins\", \"shouldFail\": true}"];
+    XCTAssertNil([self send]);
 }
 
 #pragma mark - Task delegates
