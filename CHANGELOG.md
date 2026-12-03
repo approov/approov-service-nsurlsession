@@ -1,5 +1,9 @@
 # Changelog
 
+## [3.7.1]
+
+- Fixed: the `@query` component now includes its leading `?`, as RFC 9421 requires.
+
 ## [3.7.0] - 2026-11-28
 
 Entries marked **Breaking** need a source change.

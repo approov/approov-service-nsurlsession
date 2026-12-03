@@ -34,13 +34,13 @@ Optional features are in [ADVANCED.md](ADVANCED.md). Every method is in [REFEREN
 
 ### Swift Package Manager
 
-In Xcode, choose `File > Add Package Dependencies...`, enter `https://github.com/approov/approov-service-nsurlsession.git`, choose the dependency rule `Up to Next Major Version` from `3.7.0`, and add the `ApproovNSURLSession` product to your app target.
+In Xcode, choose `File > Add Package Dependencies...`, enter `https://github.com/approov/approov-service-nsurlsession.git`, choose the dependency rule `Up to Next Major Version` from `3.7.1`, and add the `ApproovNSURLSession` product to your app target.
 
 In a `Package.swift`:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/approov/approov-service-nsurlsession.git", from: "3.7.0")
+    .package(url: "https://github.com/approov/approov-service-nsurlsession.git", from: "3.7.1")
 ]
 ```
 
@@ -51,7 +51,7 @@ CocoaPods is end of life. Use Swift Package Manager for a new integration. For a
 ```ruby
 platform :ios, '12.0'
 use_frameworks!
-pod 'approov-service-nsurlsession', :git => 'https://github.com/approov/approov-service-nsurlsession.git', :tag => '3.7.0'
+pod 'approov-service-nsurlsession', :git => 'https://github.com/approov/approov-service-nsurlsession.git', :tag => '3.7.1'
 pod 'approov-ios-sdk', :git => 'https://github.com/approov/approov-ios-sdk.git', :tag => '3.7.0'
 ```
 

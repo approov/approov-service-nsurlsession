@@ -89,7 +89,7 @@ static NSString *initializerLock = @"approov-service-nsurlsession";
 
 // version telemetry reported to the Approov SDK via setUserProperty. The "dev" placeholder is
 // stamped to the release version at tag time by the CI release job; main keeps "dev".
-static NSString *const versionUserProperty = @"approov-service-nsurlsession/3.7.0";
+static NSString *const versionUserProperty = @"approov-service-nsurlsession/3.7.1";
 
 // has the ApproovService been initialized already
 static BOOL isInitialized = NO;
