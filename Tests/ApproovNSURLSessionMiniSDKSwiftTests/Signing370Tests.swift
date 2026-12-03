@@ -160,6 +160,13 @@ final class Signing370Tests: XCTestCase {
             ("https://api.example.com", "https://api.example.com/"),
             ("https://api.example.com?a=1#frag", "https://api.example.com/?a=1"),
             ("https://api.example.com:443?a=1#frag", "https://api.example.com:443/?a=1"),
+            // the user information is never sent, so it is not signed
+            ("https://user:pass@api.example.com/v1?a=1#frag", "https://api.example.com/v1?a=1"),
+            ("https://user@API.Example.com:8443/v1", "https://API.Example.com:8443/v1"),
+            ("https://us%40er:p%40ss@api.example.com:443/v1", "https://api.example.com:443/v1"),
+            ("https://user:pass@api.example.com?a=1", "https://api.example.com/?a=1"),
+            ("https://user:pass@api.example.com", "https://api.example.com/"),
+            ("https://api.example.com/a@b?c=d@e", "https://api.example.com/a@b?c=d@e"),
         ]
         for (sent, signed) in targetUris {
             let sentProvider = ApproovURLSessionComponentProvider(request: URLRequest(url: try XCTUnwrap(URL(string: sent))))
