@@ -1024,8 +1024,10 @@ class ApproovURLSessionComponentProvider: ComponentProvider {
         return path
     }
 
+    // @query: "?" and the query as it is sent, never percent-decoded. RFC 9421 section 2.2.7 makes the
+    // value "?" alone if the URL has no query or an empty query.
     public func getQuery() -> String {
-        return percentEncodedQuery() ?? ""
+        return "?" + (percentEncodedQuery() ?? "")
     }
 
     public func getQueryParam(name: String) -> String? {
