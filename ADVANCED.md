@@ -154,7 +154,7 @@ The default `handleInterceptorShouldProcessRequest` applies the exclusions. A mu
 
 ## Connection validation
 
-An `ApproovNSURLSession` checks the TLS connection to each domain you added to Approov, matched without regard to case or a trailing dot. The OS first evaluates the certificate chain. The package then compares the public key of each certificate in that chain with the pins for the domain. If the domain has no pins, it uses the Managed Trust Roots. With neither, the connection relies on OS trust, and the package logs one warning for each host. If the pins cannot be read, the connection is refused. A connection that fails the check fails with `NSURLErrorServerCertificateUntrusted`.
+An `ApproovNSURLSession` checks the TLS connection to each domain you added to Approov, matched without regard to case or a trailing dot. The OS first evaluates the certificate chain. The package then compares the public key of each certificate in that chain with the pins for the domain. If the domain has no pins, it uses the Managed Trust Roots. With neither, the connection relies on OS trust, and the package logs one warning for each host. If the pins cannot be read, the package logs an error and the connection relies on OS trust. A connection that fails the check fails with `NSURLErrorServerCertificateUntrusted`.
 
 `handlePinningShouldProcessRequest` on a mutator can turn the check off. The package checks a connection once, when it is opened, so the answer applies to every request that uses the connection.
 

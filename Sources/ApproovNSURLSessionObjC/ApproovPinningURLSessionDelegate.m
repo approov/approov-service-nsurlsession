@@ -718,13 +718,12 @@ typedef NS_ENUM(NSUInteger, SecCertificateRefError)
         }
     }
 
-    // get the Approov pins; once initialized the SDK always has them, so pins that cannot be read refuse
-    // the connection
+    // get the Approov pins; if they cannot be read, the connection relies on the OS trust evaluated above
     NSString *host = challenge.protectionSpace.host;
     NSDictionary<NSString *, NSArray<NSString *> *> *approovPins = [ApproovService getPins:@"public-key-sha256"];
     if (approovPins == nil) {
-        [ApproovService logWithLevel:ApproovLogLevelError format:@"%@: pin verification: pins unavailable for %@", TAG, host];
-        return nil;
+        [ApproovService logWithLevel:ApproovLogLevelError format:@"%@: pin verification: pins unavailable for %@, proceeding on OS trust", TAG, host];
+        return serverTrust;
     }
 
     // the pins for the host, looked up without regard to case or a trailing dot; a host that is not listed
