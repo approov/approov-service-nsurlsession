@@ -306,14 +306,16 @@ didOpenWithProtocol:(NSString *)protocol {
 #pragma mark - Pinning
 
 - (void)testARefusedConnectionIsAnUntrustedCertificate {
-    [self initializeWithPins:[NSString stringWithFormat:@"{\"%@\": [\"%@\"]}", [self targetURL].host, Session370WrongPin]];
+    [self initializeWithPins:nil];
+    [MiniSDKAttesterProxyController setNextPinningDirectiveJSON:@"{\"operation\": \"getPins\", \"shouldFail\": true}"];
     NSError *error = [self send];
     XCTAssertEqualObjects(error.domain, NSURLErrorDomain);
     XCTAssertEqual(error.code, NSURLErrorServerCertificateUntrusted, @"%@", error);
 }
 
 - (void)testARefusedConnectionIsAnUntrustedCertificateForADelegateTask {
-    [self initializeWithPins:[NSString stringWithFormat:@"{\"%@\": [\"%@\"]}", [self targetURL].host, Session370WrongPin]];
+    [self initializeWithPins:nil];
+    [MiniSDKAttesterProxyController setNextPinningDirectiveJSON:@"{\"operation\": \"getPins\", \"shouldFail\": true}"];
     Session370Delegate *delegate = [[Session370Delegate alloc] init];
     delegate.completed = [self expectationWithDescription:@"task completed"];
     NSURLSession *session = [ApproovNSURLSession sessionWithConfiguration:[NSURLSessionConfiguration ephemeralSessionConfiguration]
@@ -346,12 +348,6 @@ didOpenWithProtocol:(NSString *)protocol {
 - (void)testPinsThatCannotBeReadLetTheConnectionProceedOnOSTrust {
     [self initializeWithPins:nil];
     [MiniSDKAttesterProxyController setPinsUnavailable:YES];
-    XCTAssertNil([self send]);
-}
-
-- (void)testAFailedPinFetchLetsTheConnectionProceedOnOSTrust {
-    [self initializeWithPins:nil];
-    [MiniSDKAttesterProxyController setNextPinningDirectiveJSON:@"{\"operation\": \"getPins\", \"shouldFail\": true}"];
     XCTAssertNil([self send]);
 }
 
